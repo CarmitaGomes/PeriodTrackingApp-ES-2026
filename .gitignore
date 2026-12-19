@@ -1,0 +1,33 @@
+```gitignore
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Ambiente virtual
+.venv/
+venv/
+
+# Base de dados local (RGPD / local-first)
+*.sqlite
+*.sqlite3
+*.db
+
+# Relatórios PDF gerados
+relatorios_gerados/
+*.pdf
+
+# Variáveis de ambiente
+.env
+.env.*
+
+# Testes e cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editores e SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
