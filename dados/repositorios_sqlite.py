@@ -8,6 +8,7 @@ from calendar import monthrange
 from collections.abc import Callable
 from datetime import date, time, timedelta
 from typing import Optional
+from uuid import UUID
 
 from dados.contexto_db import ContextoBaseDadosLocal
 from dominio.entidades import (
@@ -18,8 +19,13 @@ from dominio.entidades import (
     RegistoDiario,
     RegistoSintoma,
     SintomaBase,
+    Utilizadora,
 )
-from dominio.interfaces import IRepositorioCatalogos, IRepositorioRegistos
+from dominio.interfaces import (
+    IRepositorioCatalogos,
+    IRepositorioPerfil,
+    IRepositorioRegistos,
+)
 from dominio.servicos_clinicos import MotorPrevisoes
 
 _log = logging.getLogger(__name__)
@@ -170,6 +176,54 @@ class RepositorioRegistosSQLite(IRepositorioRegistos):
                     )
                 )
         return list(registos.values())
+
+
+class RepositorioPerfilSQLite(IRepositorioPerfil):
+    def __init__(self, contexto: ContextoBaseDadosLocal) -> None:
+        self._contexto = contexto
+
+    def guardarPerfil(self, utilizadora: Utilizadora) -> bool:
+        """Cria ou substitui o perfil único do dispositivo."""
+        referencia = utilizadora.dataReferenciaCiclo
+        try:
+            with self._contexto.transacao() as con:
+                con.execute(
+                    "INSERT OR REPLACE INTO utilizadora "
+                    "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(utilizadora.id),
+                        utilizadora.primeiroNome,
+                        utilizadora.dataNascimento.isoformat(),
+                        referencia.isoformat() if referencia else None,
+                        utilizadora.objetivoSaude,
+                        utilizadora.regiao,
+                        utilizadora.modoArmazenamento,
+                        utilizadora.permissaoVoz,
+                        utilizadora.canalDefault,
+                    ),
+                )
+            return True
+        except sqlite3.Error:
+            _log.exception("Falha ao guardar o perfil")
+            return False
+
+    def obterPerfil(self) -> Optional[Utilizadora]:
+        with self._contexto.transacao() as con:
+            linha = con.execute("SELECT * FROM utilizadora").fetchone()
+        if linha is None:
+            return None
+        referencia = linha["data_referencia_ciclo"]
+        return Utilizadora(
+            primeiroNome=linha["primeiro_nome"],
+            dataNascimento=date.fromisoformat(linha["data_nascimento"]),
+            dataReferenciaCiclo=date.fromisoformat(referencia) if referencia else None,
+            objetivoSaude=linha["objetivo_saude"],
+            regiao=linha["regiao"],
+            modoArmazenamento=linha["modo_armazenamento"],
+            permissaoVoz=bool(linha["permissao_voz"]),
+            canalDefault=linha["canal_default"],
+            id=UUID(linha["id"]),
+        )
 
 
 class RepositorioCatalogosSQLite(IRepositorioCatalogos):

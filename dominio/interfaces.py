@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from datetime import date
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:  # evita o ciclo de importação com entidades.py
-    from dominio.entidades import RegistoDiario, Relatorio, SintomaBase
+    from dominio.entidades import (
+        ProfissionalSaude,
+        RegistoDiario,
+        Relatorio,
+        SintomaBase,
+        Utilizadora,
+    )
 
 
 class IHistoricoClinico(ABC):
@@ -21,6 +28,9 @@ class IRepositorioRegistos(ABC):
     def guardarRegisto(self, registo: RegistoDiario) -> bool: ...
 
     @abstractmethod
+    def obterRegisto(self, data: date) -> Optional[RegistoDiario]: ...
+
+    @abstractmethod
     def obterHistorico(self, meses: int) -> list[RegistoDiario]: ...
 
     @abstractmethod
@@ -30,6 +40,19 @@ class IRepositorioRegistos(ABC):
 class IRepositorioCatalogos(ABC):
     @abstractmethod
     def obterSintomasAtivos(self, faseMenstrual: bool) -> list[SintomaBase]: ...
+
+    @abstractmethod
+    def obterProfissionais(self) -> list[ProfissionalSaude]: ...
+
+
+class IRepositorioPerfil(ABC):
+    """Perfil único do dispositivo (local-first, sem contas)."""
+
+    @abstractmethod
+    def guardarPerfil(self, utilizadora: Utilizadora) -> bool: ...
+
+    @abstractmethod
+    def obterPerfil(self) -> Optional[Utilizadora]: ...
 
 
 class IGeradorPDF(ABC):

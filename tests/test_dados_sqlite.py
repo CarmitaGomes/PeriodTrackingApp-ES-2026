@@ -9,6 +9,7 @@ from dados.adaptadores_externos import AdaptadorRelatorioPDF, ClienteSincronizac
 from dados.contexto_db import ContextoBaseDadosLocal
 from dados.repositorios_sqlite import (
     RepositorioCatalogosSQLite,
+    RepositorioPerfilSQLite,
     RepositorioRegistosSQLite,
 )
 from dominio.entidades import (
@@ -248,6 +249,34 @@ def test_crud_profissional(catalogos):
     assert [x for x in catalogos.obterProfissionais() if x.numCedula == "DEMO-999"] == [p]
     assert catalogos.eliminarProfissional("DEMO-999") is True
     assert catalogos.eliminarProfissional("DEMO-999") is False
+
+
+# --- Perfil ---
+
+
+def test_perfil_inexistente(contexto):
+    assert RepositorioPerfilSQLite(contexto).obterPerfil() is None
+
+
+def test_criar_e_atualizar_perfil_unico(contexto):
+    repositorio = RepositorioPerfilSQLite(contexto)
+    pessoa = Utilizadora("Ana", date(2000, 1, 1))
+    assert repositorio.guardarPerfil(pessoa) is True
+    assert repositorio.obterPerfil() == pessoa
+
+    pessoa.regiao = "Norte"
+    pessoa.dataReferenciaCiclo = date(2026, 5, 1)
+    pessoa.permissaoVoz, pessoa.canalDefault = True, "Voz"
+    assert repositorio.guardarPerfil(pessoa) is True
+    assert repositorio.obterPerfil() == pessoa
+    assert contar(contexto, "utilizadora") == 1
+
+
+def test_falha_ao_guardar_perfil_preserva_o_anterior(contexto):
+    repositorio = RepositorioPerfilSQLite(contexto)
+    repositorio.guardarPerfil(Utilizadora("Ana", date(2000, 1, 1)))
+    assert repositorio.guardarPerfil(Utilizadora(None, date(2000, 1, 1))) is False
+    assert repositorio.obterPerfil().primeiroNome == "Ana"
 
 
 # --- Adaptadores externos ---

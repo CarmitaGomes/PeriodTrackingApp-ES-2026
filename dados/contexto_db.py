@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS profissional_saude (
     contacto      TEXT NOT NULL,
     regiao        TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS utilizadora (
+    unica                 INTEGER PRIMARY KEY CHECK (unica = 1),
+    id                    TEXT NOT NULL,
+    primeiro_nome         TEXT NOT NULL,
+    data_nascimento       TEXT NOT NULL,
+    data_referencia_ciclo TEXT,
+    objetivo_saude        TEXT NOT NULL,
+    regiao                TEXT,
+    modo_armazenamento    TEXT NOT NULL,
+    permissao_voz         INTEGER NOT NULL CHECK (permissao_voz IN (0, 1)),
+    canal_default         TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS registo_diario (
     data              TEXT PRIMARY KEY,
     em_fase_menstrual INTEGER NOT NULL CHECK (em_fase_menstrual IN (0, 1))
