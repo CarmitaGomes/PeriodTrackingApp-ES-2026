@@ -175,15 +175,19 @@ class ControladorSintomas:
         sintomas: dict[str, str],
         notas: str,
         *,
+        dataAlvo: Optional[date] = None,
         medicacao: Optional[str] = None,
         emFaseMenstrual: Optional[bool] = None,
     ) -> dict:
         """Guarda o preenchimento parcial em memória, sem persistir.
 
         `medicacao` e `emFaseMenstrual` a None mantêm o valor do rascunho.
+        `dataAlvo`, se indicada, tem de ser a da sessão aberta.
         """
         with self._lock:
             self._exigirEstado(EstadoSessao.EM_REGISTO)
+            if dataAlvo is not None:
+                self._exigirData(dataAlvo)
             self._rascunhoAtual = self._construirRegisto(
                 sintomas, notas, medicacao, emFaseMenstrual
             )
@@ -205,9 +209,7 @@ class ControladorSintomas:
         """
         with self._lock:
             self._exigirEstado(EstadoSessao.EM_REGISTO)
-            if dataAlvo != self._rascunhoAtual.data:
-                # impede substituir às cegas um registo que não foi apresentado
-                raise ValueError("A data não corresponde à sessão aberta.")
+            self._exigirData(dataAlvo)
             registo = self._construirRegisto(
                 sintomas, notas, medicacao, emFaseMenstrual
             )
@@ -268,6 +270,11 @@ class ControladorSintomas:
             raise ErroSessao(
                 f"Operação inválida no estado {self._estado} (exige {esperado})."
             )
+
+    def _exigirData(self, dataAlvo: date) -> None:
+        """Impede substituir às cegas um registo que não foi apresentado."""
+        if dataAlvo != self._rascunhoAtual.data:
+            raise ValueError("A data não corresponde à sessão aberta.")
 
     def _sintomasDisponiveis(self, faseMenstrual: bool) -> dict[str, SintomaBase]:
         """Sintomas ativos da fase (R4.4).

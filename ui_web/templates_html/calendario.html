@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block titulo %}Calendário{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='calendario.js') }}"></script>
+{% endblock %}
+
+{% block conteudo %}
+<h1>Calendário</h1>
+
+<section class="cartao">
+  <h2>Previsão</h2>
+  {% if previsao.proximaMenstruacao %}
+  <p>Próxima menstruação: <strong>{{ previsao.proximaMenstruacao.strftime('%d/%m/%Y') }}</strong></p>
+  <p>Janela fértil:
+    {{ previsao.inicioJanelaFertil.strftime('%d/%m/%Y') }} a
+    {{ previsao.fimJanelaFertil.strftime('%d/%m/%Y') }}</p>
+  <p class="ajuda">
+    {% if previsao.baseadaEmHistorico %}
+    Calculada com ciclos médios de {{ previsao.duracaoMediaCiclo }} dias.
+    {% else %}
+    Ainda sem ciclos completos: usa a duração padrão de {{ previsao.duracaoMediaCiclo }} dias.
+    {% endif %}
+    É uma estimativa e não deve ser usada como método contracetivo.
+  </p>
+  {% else %}
+  <p>Registe um dia de menstruação para obter uma previsão.</p>
+  {% endif %}
+</section>
+
+<section class="cartao">
+  <div class="linha mes">
+    <a href="{{ url_for('paginaCalendario', mes=mesAnterior) }}" aria-label="Mês anterior">←</a>
+    <h2>{{ titulo }}</h2>
+    <a href="{{ url_for('paginaCalendario', mes=mesSeguinte) }}" aria-label="Mês seguinte">→</a>
+  </div>
+  <table class="calendario">
+    <thead>
+      <tr>{% for dia in ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] %}<th scope="col">{{ dia }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for semana in semanas %}
+      <tr>
+        {% for dia in semana %}
+        <td class="{{ 'hoje' if dia.hoje }} {{ 'fora' if not dia.doMes }}">
+          {% if dia.editavel %}
+          <a href="{{ url_for('paginaRegisto', data=dia.data.isoformat()) }}">{{ dia.data.day }}</a>
+          {% else %}<span>{{ dia.data.day }}</span>{% endif %}
+          {% for classe, texto in dia.marcas %}<span class="marca {{ classe }}">{{ texto }}</span>{% endfor %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="cartao">
+  <h2>Lembretes</h2>
+  <ul>
+    {% for lembrete in lembretes %}
+    <li>{{ lembrete.tipo }}: {{ lembrete.mensagem }} ({{ lembrete.horario.strftime('%H:%M') }}, {{ lembrete.frequencia }})</li>
+    {% else %}
+    <li>Sem lembretes ativos.</li>
+    {% endfor %}
+  </ul>
+  <details>
+    <summary>Adicionar lembrete</summary>
+    <form id="form-lembrete">
+      <label>Dia do registo associado
+        <input name="data" type="date" value="{{ hojeIso }}" max="{{ hojeIso }}" required>
+      </label>
+      <label>Tipo
+        <select name="tipo">{% for tipo in tiposLembrete %}<option>{{ tipo }}</option>{% endfor %}</select>
+      </label>
+      <label>Hora <input name="horario" type="time" value="09:00" required></label>
+      <label>Frequência
+        <select name="frequencia"><option>Diária</option><option>Semanal</option><option>Única</option></select>
+      </label>
+      <label>Mensagem <input name="mensagem" required maxlength="200" autocomplete="off"></label>
+      <button type="submit">Adicionar</button>
+      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+    </form>
+  </details>
+</section>
+{% endblock %}

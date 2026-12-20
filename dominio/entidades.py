@@ -94,8 +94,8 @@ class Lembrete:
 
 @dataclass
 class NotaClinica:
-    # TODO(ui_web, R13): o formulário tem de avisar que este texto segue tal como
-    # foi escrito para o relatório PDF, pelo que não deve conter dados pessoais.
+    # Segue tal como foi escrito para o relatório PDF; registo.html avisa para
+    # não incluir dados pessoais (R13).
     textoLivre: str = ""
     medicacao: str = ""
     lembretes: list[Lembrete] = field(default_factory=list)

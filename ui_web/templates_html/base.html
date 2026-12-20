@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}{% endblock %} · Period Tracking App</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
+  <script type="module" src="{{ url_for('static', filename='comum.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body data-voz-ativa="{{ 'true' if vozAtiva else 'false' }}">
+  <header class="topo">
+    <nav aria-label="Navegação principal">
+      <a href="{{ url_for('paginaRegisto') }}">Registo</a>
+      {% if perfil %}
+      <a href="{{ url_for('paginaCalendario') }}">Calendário</a>
+      <a href="{{ url_for('paginaRelatorio') }}">Relatório</a>
+      {% endif %}
+    </nav>
+    <button type="button" id="botao-voz" class="secundario">Silenciar voz</button>
+  </header>
+  <main>
+    {% block conteudo %}{% endblock %}
+  </main>
+  <footer>{{ advertencia }}</footer>
+</body>
+</html>

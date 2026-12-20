@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Relatório{% endblock %}
+
+{% block conteudo %}
+<h1>Relatório para consulta</h1>
+<form class="cartao" action="{{ url_for('descarregarRelatorio') }}" method="get">
+  <p>
+    O PDF inclui a frequência de sintomas, as anomalias, a medicação, as notas e
+    os lembretes do período escolhido.
+  </p>
+  <label>Período
+    <select name="periodoMeses">
+      {% for meses in periodos %}<option value="{{ meses }}">Últimos {{ meses }} meses</option>{% endfor %}
+    </select>
+  </label>
+  <p class="aviso">
+    <strong>Privacidade:</strong> o relatório não inclui o seu nome, data de
+    nascimento nem região. As notas aparecem tal como as escreveu: reveja-as antes
+    de partilhar o ficheiro.
+  </p>
+  <button type="submit">Descarregar PDF</button>
+</form>
+{% endblock %}

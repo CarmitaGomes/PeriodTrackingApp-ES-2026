@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block titulo %}Registo diário{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='registo.js' if perfil else 'perfil.js') }}"></script>
+{% endblock %}
+
+{% block conteudo %}
+{% if not perfil %}
+<h1>Criar perfil</h1>
+<p>Os dados ficam guardados apenas neste computador.</p>
+<form id="form-perfil" class="cartao">
+  <label>Primeiro nome
+    <input name="primeiroNome" required maxlength="80" autocomplete="off">
+  </label>
+  <label>Data de nascimento
+    <input name="dataNascimento" type="date" required max="{{ hoje }}">
+  </label>
+  <label>Início da última menstruação (opcional)
+    <input name="dataReferenciaCiclo" type="date" max="{{ hoje }}">
+  </label>
+  <button type="submit">Criar perfil</button>
+  <p id="estado" role="status" aria-live="polite"></p>
+</form>
+{% else %}
+<h1>Registo diário</h1>
+
+<form id="form-registo" data-data="{{ data }}">
+  <section class="cartao linha">
+    <label>Data
+      <input id="data" type="date" value="{{ data }}" max="{{ hoje }}" required>
+    </label>
+    <label class="opcao">
+      <input id="fase" type="checkbox"> Estou com a menstruação neste dia
+    </label>
+  </section>
+
+  <section class="cartao">
+    <h2>Sintomas</h2>
+    <div class="linha">
+      <button type="button" id="botao-guiado" class="secundario">Responder por voz</button>
+    </div>
+    <p class="ajuda">
+      Pode sempre responder por toque ou teclado. Ao usar o microfone, alguns
+      navegadores enviam o áudio ao respetivo fornecedor para o transcrever.
+    </p>
+    <p id="estado-voz" class="estado" role="status" aria-live="polite"></p>
+    <div id="sintomas"></div>
+  </section>
+
+  <section class="cartao">
+    <h2>Medicação e notas</h2>
+    <label>Medicação
+      <input id="medicacao" maxlength="500" autocomplete="off">
+    </label>
+    <label for="notas">Notas livres</label>
+    <p id="aviso-privacidade" class="aviso">
+      <strong>Privacidade:</strong> evite escrever o seu nome ou outros dados
+      identificativos. As notas são incluídas no relatório PDF tal como as escrever.
+    </p>
+    <textarea id="notas" rows="4" maxlength="5000" aria-describedby="aviso-privacidade"></textarea>
+    <button type="button" id="botao-ditar" class="secundario">Ditar notas</button>
+  </section>
+
+  <button type="submit" id="botao-guardar" disabled>Guardar registo</button>
+  <p id="estado" class="estado" role="status" aria-live="polite"></p>
+</form>
+
+<section id="resultado" class="cartao" hidden>
+  <h2>Resultado</h2>
+  <div id="alerta" class="alerta" role="alert" hidden></div>
+  <p id="previsao"></p>
+</section>
+
+<section class="cartao">
+  <h2>Especialistas</h2>
+  <button type="button" id="botao-especialistas" class="secundario">Ver recomendação de especialistas</button>
+  <p id="estado-especialistas" class="estado" role="status" aria-live="polite"></p>
+  <div id="recomendacoes"></div>
+
+  <form id="form-regiao" hidden>
+    <p>Para sugerir profissionais perto de si, pode indicar a sua região. É opcional.</p>
+    <label>Região
+      <select id="regiao" required>
+        <option value="">Escolha…</option>
+        {% for regiao in regioes %}<option>{{ regiao }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="opcao">
+      <input id="consentimento" type="checkbox" required>
+      Autorizo que a minha região seja guardada neste computador para este fim.
+    </label>
+    <div class="linha">
+      <button type="submit">Autorizar e procurar</button>
+      <button type="button" id="botao-recusar" class="secundario">Agora não</button>
+    </div>
+  </form>
+  <button type="button" id="botao-revogar" class="secundario" hidden>Apagar a minha região</button>
+</section>
+{% endif %}
+{% endblock %}

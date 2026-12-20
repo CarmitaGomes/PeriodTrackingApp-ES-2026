@@ -43,9 +43,13 @@ class ControladorPrevisoes:
         self._perfil = repositorioPerfil
         self._motor = motorPrevisoes
 
+    def obterHistorico(self) -> list[RegistoDiario]:
+        """Registos a apresentar no calendário."""
+        return self._registos.obterHistorico(MESES_HISTORICO)
+
     def obterPrevisao(self) -> PrevisaoCiclo:
         """Sem dias menstruais registados, parte da data indicada no perfil."""
-        historico = self._registos.obterHistorico(MESES_HISTORICO)
+        historico = self.obterHistorico()
         if not any(r.emFaseMenstrual for r in historico):
             perfil = self._perfil.obterPerfil()
             if perfil is not None and perfil.dataReferenciaCiclo is not None:

@@ -1,0 +1,358 @@
+"""Testes de sistema sobre a API Flask: válidos, negativos, R11 e PDF real."""
+
+import time as relogio
+from datetime import date, timedelta
+
+import pytest
+
+from dominio.entidades import ADVERTENCIA_CLINICA
+from main import AplicacaoPeriodTracking
+
+HOJE = date(2026, 5, 31)
+HOJE_ISO = HOJE.isoformat()
+PERFIL = {"primeiroNome": "Zulmira", "dataNascimento": "1991-07-23"}
+
+
+@pytest.fixture
+def app():
+    aplicacao = AplicacaoPeriodTracking(":memory:", hoje=lambda: HOJE)
+    yield aplicacao
+    aplicacao.fechar()
+
+
+@pytest.fixture
+def semPerfil(app):
+    return app.servidor.test_client()
+
+
+@pytest.fixture
+def web(semPerfil):
+    assert semPerfil.post("/api/perfil", json=PERFIL).status_code == 201
+    return semPerfil
+
+
+def payload(**campos):
+    return {"data": HOJE_ISO, "sintomas": {}, "notas": ""} | campos
+
+
+def submeter(web, **campos):
+    dados = payload(**campos)
+    assert web.post("/api/registo/abrir", json={"data": dados["data"]}).status_code == 200
+    return web.post("/api/registo", json=dados)
+
+
+# --- Páginas ---
+
+
+def test_primeiro_arranque_pede_perfil_mas_nunca_a_regiao(semPerfil):
+    assert semPerfil.get("/").location == "/registo"
+    html = semPerfil.get("/registo").text
+    assert 'id="form-perfil"' in html
+    assert "região" not in html.lower()
+    for pagina in ("/calendario", "/relatorio"):
+        assert semPerfil.get(pagina).location == "/registo"
+
+
+@pytest.mark.parametrize("pagina", ["/registo", "/calendario", "/relatorio", "/admin"])
+def test_paginas_tem_botao_de_silenciar_e_advertencia(web, pagina):
+    resposta = web.get(pagina)
+    assert resposta.status_code == 200
+    assert 'id="botao-voz"' in resposta.text
+    assert ADVERTENCIA_CLINICA in resposta.text
+
+
+def test_formulario_assume_hoje_e_avisa_sobre_privacidade(web):
+    html = web.get("/registo").text
+    assert f'value="{HOJE_ISO}"' in html
+    assert 'id="aviso-privacidade"' in html
+    assert "evite escrever o seu nome" in html
+    assert 'aria-describedby="aviso-privacidade"' in html
+    # o pedido de região existe, mas escondido até alerta ou pedido (R10)
+    assert '<form id="form-regiao" hidden>' in html
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/registo?data=ontem",
+        "/registo?data=2026-06-01",
+        "/calendario?mes=2026-13",
+        "/calendario?mes=0001-01",
+    ],
+)
+def test_paginas_rejeitam_parametros_invalidos(web, url):
+    assert web.get(url).status_code == 400
+
+
+def test_calendario_mostra_registos_e_previsao(web):
+    submeter(web, data="2026-05-10", emFaseMenstrual=True)
+    assert "Menstruação</span>" in web.get("/calendario").text
+    assert "Prevista</span>" in web.get("/calendario?mes=2026-06").text
+
+
+def test_ficheiros_js_servidos_com_tipo_correto(web):
+    for nome in ("cliente_browser", "comum", "perfil", "registo", "calendario"):
+        resposta = web.get(f"/static/{nome}.js")
+        assert resposta.status_code == 200
+        assert resposta.mimetype == "text/javascript"
+
+
+def test_pedidos_com_host_externo_rejeitados(web):
+    assert web.get("/registo", headers={"Host": "exemplo.com"}).status_code == 400
+
+
+# --- CU02: registo ---
+
+
+def test_submissao_valida_com_alerta(web):
+    resposta = submeter(
+        web, sintomas={"COLICAS": "Severo"}, notas="Dor", emFaseMenstrual=True
+    )
+    assert resposta.status_code == 200
+    assert resposta.json["alerta"]["sintomas"] == ["Cólicas"]
+    assert resposta.json["alerta"]["advertenciaClinica"] == ADVERTENCIA_CLINICA
+    assert resposta.json["previsao"]["proximaMenstruacao"] == "2026-06-28"
+
+    dados = web.post("/api/registo/abrir", json={}).json
+    assert (dados["data"], dados["notas"]) == (HOJE_ISO, "Dor")
+
+
+def test_submissao_valida_sem_alerta(web):
+    assert submeter(web, sintomas={"HUMOR": "Ligeiro"}).json["alerta"] is None
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"data": None},
+        {"data": "31/05/2026"},
+        {"data": 20260531},
+        {"sintomas": None},
+        {"sintomas": ["HUMOR"]},
+        {"sintomas": {"HUMOR": 3}},
+        {"sintomas": {"HUMOR": "Extremo"}},
+        {"sintomas": {"COLICAS": "Ligeiro"}},
+        {"notas": 5},
+        {"medicacao": []},
+        {"emFaseMenstrual": "false"},
+    ],
+    ids=str,
+)
+def test_payload_invalido_devolve_400_e_nada_persiste(web, campos):
+    web.post("/api/registo/abrir", json={"data": HOJE_ISO})
+    resposta = web.post("/api/registo", json=payload(**campos))
+    assert resposta.status_code == 400
+    assert resposta.json["erro"]
+    # a sessão continua aberta: corrigir e voltar a submeter funciona
+    assert web.post("/api/registo", json=payload()).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "argumentos",
+    [
+        {"data": "{mal", "content_type": "application/json"},
+        {"data": "texto", "content_type": "text/plain"},
+        {"data": ""},
+        {"json": ["lista"]},
+        {"json": None},
+    ],
+    ids=["json_truncado", "tipo_errado", "vazio", "lista", "null"],
+)
+def test_corpo_malformado_devolve_400(web, argumentos):
+    for rota in ("/api/registo", "/api/registo/abrir", "/api/perfil"):
+        resposta = web.post(rota, **argumentos)
+        assert resposta.status_code == 400
+        assert resposta.json["erro"]
+
+
+def test_rota_inexistente_da_api_devolve_json(web):
+    resposta = web.get("/api/nao-existe")
+    assert resposta.status_code == 404
+    assert resposta.json["erro"]
+
+
+def test_submeter_sem_sessao_devolve_409(web):
+    resposta = web.post("/api/registo", json=payload())
+    assert resposta.status_code == 409
+    assert resposta.json["estado"] == "SemSessao"
+
+
+def test_pausar_e_retomar_preserva_rascunho(web):
+    web.post("/api/registo/abrir", json={"data": HOJE_ISO})
+    rascunho = payload(sintomas={"HUMOR": "Moderado"}, notas="a meio")
+    assert web.post("/api/registo/pausa", json=rascunho).status_code == 200
+    dados = web.post("/api/registo/retoma", json={}).json
+    assert dados["notas"] == "a meio"
+    assert {s["codigo"]: s["intensidade"] for s in dados["sintomas"]}["HUMOR"] == "Moderado"
+
+
+def test_rascunho_de_outra_data_nao_contamina_a_sessao(web):
+    web.post("/api/registo/abrir", json={"data": HOJE_ISO})
+    resposta = web.post(
+        "/api/registo/rascunho", json=payload(data="2026-05-30", notas="outro dia")
+    )
+    assert resposta.status_code == 400
+    assert web.post("/api/registo/abrir", json={}).json["notas"] == ""
+
+
+def test_falha_de_persistencia_devolve_500(app, web, monkeypatch):
+    monkeypatch.setattr(app.ctrlSintomas._registos, "guardarRegisto", lambda r: False)
+    resposta = submeter(web)
+    assert resposta.status_code == 500
+    assert resposta.json["erro"]
+
+
+# --- Voz (R4.2/R4.3) ---
+
+
+def test_silenciar_voz_nao_perde_o_rascunho(app, web):
+    assert web.put("/api/perfil/voz", json={"ativa": True}).status_code == 200
+    assert 'data-voz-ativa="true"' in web.get("/registo").text
+    web.post("/api/registo/abrir", json={"data": HOJE_ISO})
+    web.post("/api/registo/rascunho", json=payload(notas="não perder"))
+
+    assert web.put("/api/perfil/voz", json={"ativa": False}).status_code == 200
+    assert 'data-voz-ativa="false"' in web.get("/registo").text
+    assert app.ctrlSintomas.estado == "EmRegisto"
+    assert app.ctrlSintomas._rascunhoAtual.nota.textoLivre == "não perder"
+
+
+def test_silenciar_voz_sem_perfil_nao_falha(semPerfil):
+    assert semPerfil.put("/api/perfil/voz", json={"ativa": False}).status_code == 200
+
+
+def test_preferencia_de_voz_invalida(web):
+    assert web.put("/api/perfil/voz", json={"ativa": "sim"}).status_code == 400
+
+
+# --- Perfil, consentimento e recomendações (R10) ---
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"primeiroNome": None},
+        {"primeiroNome": "  "},
+        {"dataNascimento": "2026-02-30"},
+        {"dataReferenciaCiclo": "2027-01-01"},
+    ],
+    ids=str,
+)
+def test_perfil_invalido_devolve_400(semPerfil, campos):
+    assert semPerfil.post("/api/perfil", json=PERFIL | campos).status_code == 400
+
+
+def test_segundo_perfil_rejeitado(web):
+    assert web.post("/api/perfil", json=PERFIL).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "pedido, codigo",
+    [
+        ({"regiao": "Norte"}, 403),
+        ({"regiao": "Norte", "consentimento": False}, 403),
+        ({"regiao": "Norte", "consentimento": "true"}, 400),
+        ({"consentimento": True}, 400),
+    ],
+)
+def test_regiao_sem_consentimento_explicito_nao_e_guardada(app, web, pedido, codigo):
+    assert web.put("/api/perfil/regiao", json=pedido).status_code == codigo
+    assert app.ctrlPerfil.obterPerfil().regiao is None
+
+
+def test_recomendacoes_antes_e_depois_do_consentimento(web):
+    antes = web.post("/api/recomendacoes", json={"motivo": "Cólicas"}).json
+    assert antes["necessitaRegiao"] is True
+    assert [r["profissional"] for r in antes["recomendacoes"]] == [None]
+
+    regiao = {"regiao": "Algarve", "consentimento": True}
+    assert web.put("/api/perfil/regiao", json=regiao).status_code == 200
+    depois = web.post("/api/recomendacoes", json={"motivo": "Cólicas"}).json
+    assert depois["necessitaRegiao"] is False
+    assert depois["recomendacoes"][0]["profissional"]["regiao"] == "Algarve"
+
+    for resposta in (antes, depois):
+        assert resposta["advertenciaClinica"] == ADVERTENCIA_CLINICA
+        assert all(
+            r["advertenciaClinica"] == ADVERTENCIA_CLINICA
+            for r in resposta["recomendacoes"]
+        )
+
+    assert web.delete("/api/perfil/regiao").status_code == 200
+    assert web.post("/api/recomendacoes", json={}).json["necessitaRegiao"] is True
+
+
+# --- Lembretes ---
+
+LEMBRETE = {
+    "data": HOJE_ISO, "tipo": "Medicação", "horario": "08:30",
+    "frequencia": "Diária", "mensagem": "Tomar <b>vitamina</b>",
+}
+
+
+def test_lembrete_aparece_no_calendario_com_html_escapado(web):
+    submeter(web)
+    assert web.post("/api/lembretes", json=LEMBRETE).status_code == 201
+    html = web.get("/calendario").text
+    assert "Tomar &lt;b&gt;vitamina&lt;/b&gt;" in html
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [{"tipo": "Outro"}, {"horario": "25:00"}, {"mensagem": " "}, {"data": "2026-01-01"}],
+    ids=["tipo", "horario", "mensagem", "dia_sem_registo"],
+)
+def test_lembrete_invalido_devolve_400(web, campos):
+    submeter(web)
+    assert web.post("/api/lembretes", json=LEMBRETE | campos).status_code == 400
+
+
+# --- Relatório PDF (R9) ---
+
+
+@pytest.mark.parametrize("meses", [3, 6, 9, 12])
+def test_descarregar_pdf_real(web, meses):
+    submeter(web, sintomas={"HUMOR": "Severo"}, notas="nota")
+    resposta = web.get(f"/api/relatorio?periodoMeses={meses}")
+    assert resposta.status_code == 200
+    assert resposta.mimetype == "application/pdf"
+    assert "attachment" in resposta.headers["Content-Disposition"]
+    assert resposta.data.startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("consulta", ["", "?periodoMeses=5", "?periodoMeses=abc"])
+def test_relatorio_com_periodo_invalido_devolve_400(web, consulta):
+    assert web.get(f"/api/relatorio{consulta}").status_code == 400
+
+
+def test_relatorio_sem_perfil_devolve_400(semPerfil):
+    assert semPerfil.get("/api/relatorio?periodoMeses=3").status_code == 400
+
+
+# --- Desempenho (R11) ---
+
+
+def test_registo_triagem_e_previsao_em_menos_de_2_segundos(tmp_path):
+    """Mede o fluxo completo em ficheiro, já com um ano de histórico."""
+    app = AplicacaoPeriodTracking(str(tmp_path / "bd.sqlite"), hoje=lambda: HOJE)
+    try:
+        for i in range(1, 365):
+            dia = HOJE - timedelta(days=i)
+            app.ctrlSintomas.obterDadosParaData(dia)
+            menstrual = i % 28 < 5
+            app.ctrlSintomas.submeterRegistoDiario(
+                dia, {"COLICAS" if menstrual else "HUMOR": "Ligeiro"}, "nota",
+                emFaseMenstrual=menstrual,
+            )
+        web = app.servidor.test_client()
+
+        inicio = relogio.perf_counter()
+        resposta = submeter(web, sintomas={"COLICAS": "Severo"}, emFaseMenstrual=True)
+        duracao = relogio.perf_counter() - inicio
+
+        assert resposta.status_code == 200
+        assert resposta.json["alerta"] is not None
+        assert resposta.json["previsao"]["duracaoMediaCiclo"] == 28
+        assert duracao < 2.0
+    finally:
+        app.fechar()
