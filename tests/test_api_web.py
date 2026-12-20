@@ -53,6 +53,36 @@ def test_primeiro_arranque_pede_perfil_mas_nunca_a_regiao(semPerfil):
         assert semPerfil.get(pagina).location == "/registo"
 
 
+def test_criar_conta_tem_campos_etiquetados_e_voz_disponivel(semPerfil):
+    html = semPerfil.get("/registo").text
+    for nome, etiqueta in (
+        ("primeiroNome", "Nome"),
+        ("dataNascimento", "Data de nascimento"),
+        ("dataReferenciaCiclo", "Última menstruação"),
+    ):
+        assert f'<label for="{nome}">{etiqueta}</label>' in html
+        assert f'id="{nome}" name="{nome}"' in html
+    # a voz pode ser ativada já, mas o cliente sabe que ainda não há perfil
+    assert 'data-tem-perfil="false"' in html
+    assert "Ativar modo de voz" in html
+    assert 'name="vozAtiva" value="false"' in html
+
+
+def test_paginas_nao_dependem_de_recursos_externos(semPerfil):
+    html = semPerfil.get("/registo").text
+    assert "<svg" in html
+    assert "http://" not in html and "https://" not in html
+
+
+def test_preferencia_de_voz_enviada_apos_criar_perfil(semPerfil):
+    assert semPerfil.post("/api/perfil", json=PERFIL).status_code == 201
+    assert semPerfil.put("/api/perfil/voz", json={"ativa": True}).status_code == 200
+    html = semPerfil.get("/registo").text
+    assert 'data-tem-perfil="true"' in html
+    assert 'data-voz-ativa="true"' in html
+    assert "Modo de voz ativo" in html
+
+
 @pytest.mark.parametrize("pagina", ["/registo", "/calendario", "/relatorio", "/admin"])
 def test_paginas_tem_botao_de_silenciar_e_advertencia(web, pagina):
     resposta = web.get(pagina)
@@ -91,7 +121,14 @@ def test_calendario_mostra_registos_e_previsao(web):
 
 
 def test_ficheiros_js_servidos_com_tipo_correto(web):
-    for nome in ("cliente_browser", "comum", "perfil", "registo", "calendario"):
+    for nome in (
+        "cliente_browser",
+        "comum",
+        "interpretar_perfil",
+        "perfil",
+        "registo",
+        "calendario",
+    ):
         resposta = web.get(f"/static/{nome}.js")
         assert resposta.status_code == 200
         assert resposta.mimetype == "text/javascript"

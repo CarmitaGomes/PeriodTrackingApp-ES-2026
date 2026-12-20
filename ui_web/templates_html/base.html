@@ -8,16 +8,22 @@
   <script type="module" src="{{ url_for('static', filename='comum.js') }}"></script>
   {% block scripts %}{% endblock %}
 </head>
-<body data-voz-ativa="{{ 'true' if vozAtiva else 'false' }}">
+<body data-voz-ativa="{{ 'true' if vozAtiva else 'false' }}" data-tem-perfil="{{ 'true' if perfil else 'false' }}">
   <header class="topo">
+    {% if perfil %}
     <nav aria-label="Navegação principal">
       <a href="{{ url_for('paginaRegisto') }}">Registo</a>
-      {% if perfil %}
       <a href="{{ url_for('paginaCalendario') }}">Calendário</a>
       <a href="{{ url_for('paginaRelatorio') }}">Relatório</a>
-      {% endif %}
     </nav>
-    <button type="button" id="botao-voz" class="secundario">Silenciar voz</button>
+    {% endif %}
+    <button type="button" id="botao-voz" class="botao-voz {{ 'ativo' if vozAtiva }}">
+      <span class="circulo">
+        {# Material Symbols: graphic_eq #}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/></svg>
+      </span>
+      <span class="legenda">{{ 'Modo de voz ativo' if vozAtiva else 'Ativar modo de voz' }}</span>
+    </button>
   </header>
   <main>
     {% block conteudo %}{% endblock %}

@@ -214,9 +214,7 @@ function interpretarIntensidade(texto) {
 let dialogo = 0;
 function cancelarDialogo() {
   dialogo += 1;
-  if (cliente.suportaTTS) speechSynthesis.cancel();
-  cliente.terminarFala?.();
-  cliente.reconhecimento?.abort();
+  cliente.interromperVoz();
 }
 
 function desativarMicrofone(mensagem) {

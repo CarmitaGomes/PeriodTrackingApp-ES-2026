@@ -86,6 +86,11 @@ export class ClienteBrowserHTML5 {
   silenciarVozImediatamente() {
     this.vozAtiva = false;
     this.geracao += 1;
+    this.interromperVoz();
+  }
+
+  // Para a fala e a escuta em curso, sem desligar o modo de voz.
+  interromperVoz() {
     if (this.suportaTTS) speechSynthesis.cancel();
     this.terminarFala?.();
     this.reconhecimento?.abort();

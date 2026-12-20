@@ -1,5 +1,10 @@
 {% extends "base.html" %}
-{% block titulo %}Registo diário{% endblock %}
+{% block titulo %}{{ 'Registo diário' if perfil else 'Criar conta' }}{% endblock %}
+
+{# Material Symbols: calendar_today #}
+{% macro iconeCalendario() %}
+<svg class="icone-calendario" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V10h16v11zm0-13H4V5h16v3z"/></svg>
+{% endmacro %}
 
 {% block scripts %}
 <script type="module" src="{{ url_for('static', filename='registo.js' if perfil else 'perfil.js') }}"></script>
@@ -7,20 +12,39 @@
 
 {% block conteudo %}
 {% if not perfil %}
-<h1>Criar perfil</h1>
-<p>Os dados ficam guardados apenas neste computador.</p>
-<form id="form-perfil" class="cartao">
-  <label>Primeiro nome
-    <input name="primeiroNome" required maxlength="80" autocomplete="off">
-  </label>
-  <label>Data de nascimento
-    <input name="dataNascimento" type="date" required max="{{ hoje }}">
-  </label>
-  <label>Início da última menstruação (opcional)
-    <input name="dataReferenciaCiclo" type="date" max="{{ hoje }}">
-  </label>
+<form id="form-perfil" class="criar-conta">
+  <h1>Criar conta</h1>
+  <p class="subtitulo">Os dados são guardados apenas neste dispositivo</p>
+
+  <div class="campo vazio">
+    <label for="primeiroNome">Nome</label>
+    <input id="primeiroNome" name="primeiroNome" placeholder="Sara" required maxlength="80" autocomplete="off">
+    <span class="texto-a-ouvir" aria-hidden="true" hidden>...a ouvir</span>
+  </div>
+  <div class="campo vazio">
+    <label for="dataNascimento">Data de nascimento</label>
+    <input id="dataNascimento" name="dataNascimento" type="date" required max="{{ hoje }}">
+    <span class="texto-a-ouvir" aria-hidden="true" hidden>...a ouvir</span>
+    {{ iconeCalendario() }}
+  </div>
+  <div class="campo vazio">
+    <label for="dataReferenciaCiclo">Última menstruação</label>
+    <input id="dataReferenciaCiclo" name="dataReferenciaCiclo" type="date" max="{{ hoje }}" aria-describedby="ajuda-referencia">
+    <span class="texto-a-ouvir" aria-hidden="true" hidden>...a ouvir</span>
+    {{ iconeCalendario() }}
+  </div>
+  <p id="ajuda-referencia" class="ajuda">Opcional: o primeiro dia da última menstruação.</p>
+  <input type="hidden" name="vozAtiva" value="false">
+
+  <div class="zona-estado">
+    <p id="estado" class="estado" role="status" aria-live="polite"></p>
+    <button type="button" id="botao-retomar-voz" class="secundario" hidden>Responder por voz</button>
+  </div>
   <button type="submit">Criar perfil</button>
-  <p id="estado" role="status" aria-live="polite"></p>
+  <p class="ajuda">
+    Ao usar o modo de voz, alguns navegadores enviam o áudio ao respetivo
+    fornecedor para o transcrever.
+  </p>
 </form>
 {% else %}
 <h1>Registo diário</h1>

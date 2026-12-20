@@ -1,11 +1,16 @@
 :root {
-  --texto: #2b2329;
-  --suave: #6a5d65;
-  --fundo: #f7f5f6;
-  --cartao: #ffffff;
-  --linha: #d9d1d5;
-  --destaque: #8c2f4f;
-  --destaque-claro: #f6e6ec;
+  --texto: #5c3a3a;
+  --suave: #7d5f5f;
+  --fundo: #f6f0f0;
+  --cartao: #fffbfb;
+  --linha: #e3d5d5;
+  --contorno: #7a5757;
+  --destaque: #a62c5b;
+  --destaque-claro: #f8e3eb;
+  --voz: #3d7a74;
+  --voz-texto: #2f625d;
+  --coluna: 25rem; /* 400px: a mesma coluna do telemóvel, centrada em ecrãs largos */
+  --margem: 1.75rem;
 }
 
 * { box-sizing: border-box; }
@@ -15,81 +20,197 @@ body {
   margin: 0;
   background: var(--fundo);
   color: var(--texto);
-  font: 1rem/1.5 system-ui, "Segoe UI", sans-serif;
+  font: 1rem/1.5 Inter, system-ui, "Segoe UI", sans-serif;
 }
 
-main { max-width: 46rem; margin: 0 auto; padding: 1rem; }
-h1 { font-size: 1.6rem; margin: 1rem 0; }
+main { max-width: var(--coluna); margin: 0 auto; padding: 1rem var(--margem); }
+h1 { font-size: 1.75rem; line-height: 1.2; margin: .5rem 0 1.25rem; }
 h2 { font-size: 1.15rem; margin: 0 0 .75rem; }
 a { color: var(--destaque); }
 
-/* fixo no topo para o botão de silenciar estar sempre visível */
+/* --- Topo: fixo, para o botão de silenciar estar sempre visível --- */
+
 .topo {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: .5rem 1rem;
-  padding: .5rem 1rem;
-  background: var(--cartao);
-  border-bottom: 1px solid var(--linha);
+  gap: .75rem;
+  padding: .75rem max(var(--margem), calc((100% - var(--coluna)) / 2 + var(--margem)));
+  background: var(--fundo);
 }
-.topo nav { display: flex; flex-wrap: wrap; gap: 1rem; }
-.topo a { padding: .6rem 0; }
+.topo nav { display: flex; flex-wrap: wrap; gap: 0 .9rem; font-size: .95rem; }
+.topo nav a { padding: .6rem 0; }
+
+.botao-voz {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .3rem;
+  width: auto;
+  margin-left: auto;
+  padding: .25rem 0;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+  color: var(--voz-texto);
+  font-size: .75rem;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.botao-voz .circulo {
+  display: grid;
+  place-items: center;
+  width: 2.875rem;
+  height: 2.875rem;
+  border-radius: 50%;
+  background: rgb(61 122 116 / 35%);
+  transition: background-color .2s;
+}
+.botao-voz.ativo .circulo { background: var(--voz); }
+.botao-voz svg { width: 1.6rem; height: 1.6rem; fill: #1f4542; }
+.botao-voz.ativo svg { fill: #fff; }
+
+/* --- Blocos --- */
 
 .cartao {
   background: var(--cartao);
   border: 1px solid var(--linha);
-  border-radius: 8px;
-  padding: 1rem;
-  margin: 0 0 1rem;
+  border-radius: 1.5rem;
+  padding: 1.25rem;
+  margin: 0 0 1.25rem;
 }
+.cartao > :first-child { margin-top: 0; }
+.cartao > :last-child, .cartao > .linha > :last-child { margin-bottom: 0; }
 .linha { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; }
+.linha > label { width: 100%; }
+#form-registo { margin-bottom: 2rem; }
 
-label { display: block; margin: 0 0 .75rem; }
+/* --- Formulários --- */
+
+label { display: block; margin: 0 0 1rem; }
 input:not([type=checkbox], [type=radio]), select, textarea {
   display: block;
   width: 100%;
-  min-height: 44px;
+  min-height: 3rem;
   margin-top: .25rem;
-  padding: .5rem;
-  border: 1px solid #94868d;
-  border-radius: 6px;
-  background: #fff;
+  padding: .5rem 1.25rem;
+  border: 1.5px solid var(--contorno);
+  border-radius: 999px;
+  background: transparent;
   color: inherit;
   font: inherit;
 }
-textarea { margin-bottom: .75rem; }
+textarea { margin-bottom: 1rem; padding: .75rem 1.25rem; border-radius: 1.25rem; }
+select {
+  appearance: none;
+  padding-right: 2.75rem;
+  background: no-repeat right 1.5rem center / .4rem .4rem linear-gradient(45deg, transparent 50%, var(--contorno) 50%),
+    no-repeat right 1.15rem center / .4rem .4rem linear-gradient(-45deg, transparent 50%, var(--contorno) 50%);
+}
+::placeholder { color: var(--suave); opacity: .8; }
 .opcao { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
 .opcao input { width: 1.3rem; height: 1.3rem; flex: none; accent-color: var(--destaque); }
 
 button {
-  min-height: 44px;
-  padding: .5rem 1.1rem;
-  border: 1px solid var(--destaque);
-  border-radius: 6px;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: .5rem 1.25rem;
+  border: 1.5px solid var(--destaque);
+  border-radius: 999px;
   background: var(--destaque);
   color: #fff;
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
-button.secundario { background: #fff; color: var(--destaque); }
+button.secundario { min-height: 2.75rem; background: transparent; color: var(--destaque); }
 button:disabled { opacity: .55; cursor: not-allowed; }
-:focus-visible { outline: 3px solid #1d6fb8; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--texto); outline-offset: 2px; }
+
+/* --- Criar conta --- */
+
+.criar-conta { padding-top: 2.5rem; }
+/* os campos ficam ligeiramente recolhidos em relação ao botão principal */
+.criar-conta > :not(button) { margin-left: .5rem; margin-right: .5rem; }
+.criar-conta h1 { margin-top: 0; margin-bottom: .35rem; }
+.subtitulo { margin-top: 0; margin-bottom: 2.25rem; font-size: .95rem; line-height: 1.4; }
+
+.campo { position: relative; margin-bottom: 1.75rem; transition: opacity .2s, filter .2s; }
+.campo label {
+  position: absolute;
+  top: 0;
+  left: 1.1rem;
+  z-index: 1;
+  margin: 0;
+  padding: 0 .35rem;
+  transform: translateY(-50%);
+  background: var(--fundo);
+  font-size: .85rem;
+  line-height: 1;
+}
+.campo input:not([type=checkbox], [type=radio]) { margin: 0; padding: 0 1.45rem; }
+.campo input:focus-visible { outline-width: 2px; outline-offset: 0; }
+.campo input[type=date] { padding-right: 1.1rem; }
+.campo.vazio input[type=date] { color: var(--suave); }
+.campo + .ajuda { margin-top: -1.1rem; margin-bottom: 0; padding-left: 1.45rem; font-size: .8rem; }
+
+.icone-calendario {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 1.2rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  transform: translateY(-50%);
+  fill: currentColor;
+  pointer-events: none;
+}
+/* Só substitui o ícone onde o nativo se pode esconder (o Firefox mantém o seu). */
+@supports selector(::-webkit-calendar-picker-indicator) {
+  .icone-calendario { display: block; }
+  .campo ::-webkit-calendar-picker-indicator { width: 1.6rem; height: 1.6rem; padding: 0; opacity: 0; cursor: pointer; }
+}
+
+.texto-a-ouvir {
+  position: absolute;
+  top: 50%;
+  left: 1.5rem;
+  transform: translateY(-50%);
+  color: var(--voz-texto);
+  pointer-events: none;
+}
+.campo-a-ouvir label { color: var(--voz-texto); }
+.campo-a-ouvir input:not([type=checkbox], [type=radio]) { border-color: var(--voz); box-shadow: 0 0 0 1px var(--voz); }
+.campo-a-ouvir .icone-calendario { fill: var(--voz); }
+/* o texto "...a ouvir" ocupa o lugar do exemplo */
+.campo-a-ouvir:has(.texto-a-ouvir:not([hidden])) input { color: transparent !important; }
+.campo-a-ouvir:has(.texto-a-ouvir:not([hidden])) ::placeholder { color: transparent; }
+.em-escuta .campo:not(.campo-a-ouvir) { opacity: .45; filter: saturate(.3); }
+
+/* altura reservada, para as mensagens não empurrarem o botão */
+.zona-estado { display: grid; align-content: center; gap: .5rem; min-height: 6.5rem; padding: .5rem 0 1rem; text-align: center; }
+.zona-estado p { margin: 0; }
+.criar-conta button + .ajuda { margin-top: 1rem; text-align: center; font-size: .8rem; }
+
+/* --- Mensagens --- */
 
 .ajuda { color: var(--suave); font-size: .9rem; }
 .estado:empty { display: none; }
 .estado.erro { color: #a11212; font-weight: 600; }
-.aviso { background: #fdf5dc; border-left: 4px solid #b98900; padding: .6rem .8rem; margin: .25rem 0 .75rem; }
-.alerta { background: var(--destaque-claro); border-left: 4px solid var(--destaque); padding: .6rem .8rem; }
+.aviso, .alerta { border-radius: 1rem; padding: .75rem 1rem; }
+.aviso { background: #fbf0d9; margin: .25rem 0 .75rem; }
+.alerta { background: var(--destaque-claro); border: 1px solid var(--destaque); }
 
-.sintoma { border: 0; padding: 0; margin: 0 0 1rem; }
-.sintoma legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
-.sintoma.atual legend { color: var(--destaque); text-decoration: underline; }
-.escala { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+/* --- Registo diário --- */
+
+.sintoma { border: 0; padding: 0; margin: 0 0 1.25rem; }
+.sintoma legend { font-weight: 600; padding: 0; margin-bottom: .4rem; }
+.sintoma.atual legend { color: var(--voz-texto); text-decoration: underline; }
+.sintoma.atual .escala label { border-color: var(--voz); }
+.escala { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 .escala label {
   position: relative;
   display: flex;
@@ -97,46 +218,59 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   justify-content: center;
   min-height: 44px;
   margin: 0;
-  border: 1px solid #94868d;
-  border-radius: 6px;
+  border: 1.5px solid var(--contorno);
+  border-radius: 999px;
   cursor: pointer;
 }
 .escala input { position: absolute; opacity: 0; }
 .escala label:has(:checked) { background: var(--destaque); border-color: var(--destaque); color: #fff; }
-.escala label:has(:focus-visible) { outline: 3px solid #1d6fb8; outline-offset: 2px; }
+.escala label:has(:focus-visible) { outline: 3px solid var(--texto); outline-offset: 2px; }
+#recomendacoes { margin-top: 1rem; }
 
-.mes { justify-content: space-between; flex-wrap: nowrap; gap: .25rem; }
+/* --- Calendário --- */
+
+/* a tabela precisa de toda a largura do cartão */
+.cartao:has(.calendario) { padding: 1rem .5rem; }
+.mes { justify-content: space-between; flex-wrap: nowrap; gap: .25rem; margin-bottom: .5rem; }
 .mes h2 { margin: 0; }
 .mes a { padding: .5rem 1rem; font-size: 1.3rem; text-decoration: none; }
 .calendario { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.calendario td { height: 4.6rem; padding: .25rem; border: 1px solid var(--linha); vertical-align: top; }
+.calendario th { font-size: .8rem; }
+.calendario td { height: 4.2rem; padding: .15rem; border: 1px solid var(--linha); vertical-align: top; }
 .calendario td > a, .calendario td > span:first-child { display: block; padding: .1rem; }
 .calendario .fora { background: var(--fundo); }
 .calendario .hoje { box-shadow: inset 0 0 0 2px var(--destaque); }
 .marca {
   display: block;
   margin-top: 2px;
-  padding: 0 .2rem;
-  border-radius: 3px;
+  padding: 0 .15rem;
+  border-radius: 4px;
   overflow-wrap: anywhere;
   hyphens: auto;
-  font-size: .72rem;
+  font-size: .6rem;
 }
-#recomendacoes { margin-top: .75rem; }
 .menstruacao { background: var(--destaque); color: #fff; }
 .prevista { border: 1px dashed var(--destaque); color: var(--destaque); }
-.fertil { background: #dcefe6; color: #17513a; }
-.registo { background: #e9e5e7; }
+.fertil { background: #d8e8e5; color: #1f4542; }
+.registo { background: #ebe0e0; }
+summary { margin-bottom: 1rem; cursor: pointer; }
 
 footer {
-  max-width: 46rem;
+  max-width: var(--coluna);
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1rem var(--margem) 2rem;
   color: var(--suave);
-  font-size: .9rem;
+  font-size: .8rem;
+  text-align: center;
 }
 
-@media (max-width: 32rem) {
-  .escala { grid-template-columns: repeat(2, 1fr); }
-  .marca { font-size: .6rem; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* telemóveis estreitos: o menu e o botão de voz cabem numa só linha */
+@media (max-width: 24rem) {
+  :root { --margem: 1.25rem; }
+  .topo { gap: .5rem; }
+  .topo nav { gap: 0 .7rem; font-size: .9rem; }
 }
