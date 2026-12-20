@@ -7,13 +7,12 @@ from math import cos, pi, sin
 from typing import Any, Optional
 
 from dominio.entidades import (
+    CODIGO_FLUXO,
     EscalaIntensidade,
     FaseAplicavel,
     PrevisaoCiclo,
     RegistoDiario,
 )
-
-CODIGO_FLUXO = "FLUXO"
 
 # Medidas em unidades do viewBox. Os ângulos crescem no sentido dos ponteiros do
 # relógio a partir do topo; o intervalo que sobra é ocupado pela gota.

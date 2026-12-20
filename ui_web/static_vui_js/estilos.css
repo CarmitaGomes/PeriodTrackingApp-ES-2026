@@ -8,6 +8,7 @@
   --castanho: #50332f;
   --destaque: #a62c5b;
   --destaque-claro: #f8e3eb;
+  --ambar: #f2cb74;
   --voz: #3d7a74;
   --voz-texto: #2f625d;
   --coluna: 25rem; /* 400px: a mesma coluna do telemóvel, centrada em ecrãs largos */
@@ -204,9 +205,68 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .ajuda { color: var(--suave); font-size: .9rem; }
 .estado:empty { display: none; }
 .estado.erro { color: #a11212; font-weight: 600; }
-.aviso, .alerta { border-radius: 1rem; padding: .75rem 1rem; }
+.aviso { border-radius: 1rem; padding: .75rem 1rem; }
 .aviso { background: #fbf0d9; margin: .25rem 0 .75rem; }
-.alerta { background: var(--destaque-claro); border: 1px solid var(--destaque); }
+.advertencia { color: var(--destaque); font-size: .8rem; }
+
+/* --- Banners de lembretes e alertas --- */
+
+.banner {
+  position: relative;
+  display: flex;
+  gap: .75rem;
+  margin: 0 0 1rem;
+  padding: .9rem 1rem;
+  border-radius: 1rem;
+  line-height: 1.4;
+}
+.banner > svg { flex: none; width: 1.4rem; height: 1.4rem; fill: currentColor; }
+.banner > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner p { margin: 0; }
+.banner.hidratacao { background: var(--voz); color: #fff; }
+.banner.medicacao, .banner.aproximacao { background: #e9b3ca; color: var(--castanho); }
+.banner.medicacao > svg, .banner.aproximacao > svg { fill: var(--destaque); }
+.banner.sintomas { background: var(--ambar); color: var(--castanho); }
+.banner.fechavel { padding-right: 3rem; }
+.banner .fechar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.botao.escuro { min-height: 2.75rem; margin-top: .75rem; border-color: var(--castanho); background: var(--castanho); }
+
+/* por baixo do topo fixo, para nunca tapar o botão de silenciar a voz */
+.notificacoes.flutuante {
+  position: fixed;
+  top: 6.25rem;
+  left: 50%;
+  z-index: 3;
+  width: min(100% - 2 * var(--margem), var(--coluna) - 2 * var(--margem));
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
+.flutuante .banner { box-shadow: 0 4px 16px rgb(92 58 58 / 30%); }
+
+/* --- Recomendação médica --- */
+
+.recomendacao { padding: .75rem; }
+.cartao-ambar { margin-bottom: 1.25rem; padding: 1rem 1.25rem; border: 1px solid #d9a93f; border-radius: 1rem; background: var(--ambar); color: var(--castanho); overflow-wrap: anywhere; }
+.cartao-ambar p { margin: 0 0 1rem; }
+.cartao-ambar p:last-child { margin-bottom: 0; }
+.recomendacao .campo-regiao { font-size: .9rem; font-weight: 600; }
+.recomendacao select { font-weight: 400; }
+.recomendacao .opcao { align-items: flex-start; margin-bottom: 1.5rem; font-size: .9rem; }
+.recomendacao #botao-revogar { margin-top: 2rem; }
 
 /* --- Registo diário --- */
 
@@ -253,7 +313,6 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 #estado-voz { color: var(--voz-texto); }
 #botao-guardar { border-color: var(--castanho); background: var(--castanho); }
 .atual { scroll-margin: 8rem; }
-#recomendacoes { margin-top: 1rem; }
 #resultado { scroll-margin-top: 7.5rem; } /* não ficar sob o topo fixo */
 .sintoma:last-child { margin-bottom: 0; }
 
@@ -350,6 +409,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .fertil { background: #d8e8e5; color: #1f4542; }
 .registo { background: #ebe0e0; }
 summary { margin-bottom: 1rem; cursor: pointer; }
+.lembrete.inativo > summary { color: var(--suave); }
+.form-lembrete { margin-bottom: 1.5rem; }
 
 footer {
   max-width: var(--coluna);

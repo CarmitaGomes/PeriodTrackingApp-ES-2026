@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %}Recomendação médica{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='recomendacao.js') }}"></script>
+{% endblock %}
+
+{% block conteudo %}
+<h1>Recomendação médica</h1>
+
+<section class="cartao recomendacao">
+  {% for r in recomendacoes %}
+  <div class="cartao-ambar">
+    {% if r.profissional %}
+    <p>{{ r.profissional.nome }}<br>
+      {{ r.profissional.especialidade }}, {{ r.profissional.clinica }} ({{ r.profissional.regiao }}).</p>
+    <p>Contacto: {{ r.profissional.contacto }}</p>
+    {% else %}
+    <p>Sugerimos uma <strong>{{ r.tipoRecomendacao[0]|lower }}{{ r.tipoRecomendacao[1:] }}</strong>.</p>
+    <p>Fale com o seu médico ou centro de saúde.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if perfil.regiao %}
+  {% if not recomendacoes[0].profissional %}
+  <p class="ajuda">Ainda não temos profissionais registados na região {{ perfil.regiao }}.</p>
+  {% endif %}
+  <p class="advertencia">{{ advertencia }}</p>
+  <button type="button" id="botao-revogar" class="secundario">Apagar a minha região</button>
+  {% else %}
+  <form id="form-regiao">
+    <label class="campo-regiao">Região (opcional)
+      <select name="regiao" required>
+        <option value="">Escolha…</option>
+        {% for regiao in regioes %}<option>{{ regiao }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="ajuda">Para sugerir profissionais perto de si, pode indicar a sua região.</p>
+    <label class="opcao">
+      <input name="consentimento" type="checkbox" required>
+      Autorizo que a minha região seja guardada neste dispositivo para este fim.
+    </label>
+    <button type="submit">Autorizar e procurar</button>
+  </form>
+  <p class="advertencia">{{ advertencia }}</p>
+  {% endif %}
+  <p id="estado" class="estado" role="status" aria-live="polite"></p>
+</section>
+{% endblock %}
+
+{# A advertência já está junto da recomendação. #}
+{% block rodape %}{% endblock %}

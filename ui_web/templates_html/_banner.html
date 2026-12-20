@@ -1,0 +1,18 @@
+{# Banner de lembrete ou alerta. Ícones em SVG inline, como em base.html. #}
+{% set DESENHOS = {
+  'hidratacao': 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
+  'medicacao': 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3zm2 2v6H5v2h6v6h2v-6h6v-2h-6V5h-2z',
+  'aproximacao': 'M12 2c-5.33 4.55-8 8.48-8 11.8 0 4.98 3.8 8.2 8 8.2s8-3.22 8-8.2c0-3.32-2.67-7.25-8-11.8z',
+  'sintomas': 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+} %}
+{% macro banner(tipo, titulo, texto='', fechavel=False) %}
+<section class="banner {{ tipo }} {{ 'fechavel' if fechavel }}">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="{{ DESENHOS[tipo] }}"/></svg>
+  <div>
+    <strong>{{ titulo }}</strong>
+    <p class="texto">{{ texto }}</p>
+    {% if caller %}{{ caller() }}{% endif %}
+  </div>
+  {% if fechavel %}<button type="button" class="fechar" aria-label="Fechar lembrete">×</button>{% endif %}
+</section>
+{% endmacro %}

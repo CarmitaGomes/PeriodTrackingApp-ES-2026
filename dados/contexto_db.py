@@ -60,11 +60,14 @@ CREATE TABLE IF NOT EXISTS lembrete (
     horario    TEXT NOT NULL,
     frequencia TEXT NOT NULL,
     mensagem   TEXT NOT NULL,
-    ativo      INTEGER NOT NULL CHECK (ativo IN (0, 1))
+    ativo      INTEGER NOT NULL CHECK (ativo IN (0, 1)),
+    criado_em  TEXT,
+    editado_em TEXT
 );
 """
 
-# Os limiares são valores de demonstração e carecem de validação clínica.
+# Os limiares marcam um sintoma como fora da norma no relatório (R9.1). São valores
+# de demonstração e carecem de validação clínica.
 SEED_SINTOMAS = (
     ("FLUXO", "Fluxo menstrual", "Fluxo", "Menstrual", "Severo"),
     ("COLICAS", "Cólicas", "Dor", "Menstrual", "Severo"),
@@ -98,7 +101,19 @@ class ContextoBaseDadosLocal:
         self._conexao.row_factory = sqlite3.Row
         self._conexao.execute("PRAGMA foreign_keys = ON")
         self._conexao.executescript(_ESQUEMA)
+        self._migrar()
         self._semear()
+
+    def _migrar(self) -> None:
+        """Acrescenta as colunas em falta em bases de dados de versões anteriores."""
+        with self.transacao() as con:
+            colunas = {c["name"] for c in con.execute("PRAGMA table_info(lembrete)")}
+            if "criado_em" not in colunas:
+                con.execute("ALTER TABLE lembrete ADD COLUMN criado_em TEXT")
+                # A data real não foi guardada: usa-se a do registo associado.
+                con.execute("UPDATE lembrete SET criado_em = data_nota || 'T00:00:00'")
+            if "editado_em" not in colunas:
+                con.execute("ALTER TABLE lembrete ADD COLUMN editado_em TEXT")
 
     def _semear(self) -> None:
         """Só semeia tabelas vazias, para não repor dados alterados ou apagados."""

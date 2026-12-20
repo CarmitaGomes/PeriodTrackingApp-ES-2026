@@ -11,6 +11,7 @@ from typing import Optional
 
 from controlo.ctrl_acomp_relatorios import ControladorPrevisoes
 from dominio.entidades import (
+    AlertaTriagem,
     FaseAplicavel,
     NotaClinica,
     RegistoDiario,
@@ -218,11 +219,7 @@ class ControladorSintomas:
             self._rascunhoAtual = None
             self._estado = EstadoSessao.SUBMETIDO
 
-        alerta = self._triagem.avaliarSintomatologiaCicloAtual(
-            self._registos.obterRegistosCicloAtual(),
-            self._catalogos.obterSintomasAtivos(True)
-            + self._catalogos.obterSintomasAtivos(False),
-        )
+        alerta = self.obterAlertaAtivo()
         previsao = asdict(self._previsoes.obterPrevisao())
         return {
             "data": dataAlvo.isoformat(),
@@ -232,6 +229,14 @@ class ControladorSintomas:
                 for campo, valor in previsao.items()
             },
         }
+
+    def obterAlertaAtivo(self) -> Optional[AlertaTriagem]:
+        """Triagem dos registos guardados do ciclo atual (R8.1)."""
+        return self._triagem.avaliarSintomatologiaCicloAtual(
+            self._registos.obterRegistosCicloAtual(),
+            self._catalogos.obterSintomasAtivos(True)
+            + self._catalogos.obterSintomasAtivos(False),
+        )
 
     def pausarSessaoTemporaria(self, segundosTimeout: int) -> None:
         if segundosTimeout <= 0:

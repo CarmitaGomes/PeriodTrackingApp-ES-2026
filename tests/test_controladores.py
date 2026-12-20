@@ -3,7 +3,7 @@
 import ast
 import json
 import time as relogio
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,14 +14,23 @@ from controlo.ctrl_perfil_sintomas import ErroSessao
 from dominio.entidades import ADVERTENCIA_CLINICA, Lembrete
 from dominio.interfaces import IGeradorPDF
 from dominio.servicos_clinicos import GeradorRelatorioClinico
-from main import AplicacaoPeriodTracking
+from main import CAMINHO_BD, AplicacaoPeriodTracking, lerArgumentos
+from scripts.seed_demo import popular
 
 HOJE = date(2026, 5, 31)
 
 
 @pytest.fixture
-def app():
-    aplicacao = AplicacaoPeriodTracking(":memory:", hoje=lambda: HOJE)
+def relogioFixo():
+    """Instante atual, que os testes podem adiantar."""
+    return [datetime(2026, 5, 31, 10, 0)]
+
+
+@pytest.fixture
+def app(relogioFixo):
+    aplicacao = AplicacaoPeriodTracking(
+        ":memory:", hoje=lambda: HOJE, agora=lambda: relogioFixo[0]
+    )
     yield aplicacao
     aplicacao.fechar()
 
@@ -363,6 +372,111 @@ def test_lembrete_de_aproximacao_do_ciclo(app, ctrl, diasAteProxima, avisa):
     registar(ctrl, inicio, emFaseMenstrual=True)
     tipos = [m.tipo for m in app.ctrlLembretes.obterLembretesAtivos()]
     assert tipos == (["Aproximação do ciclo"] if avisa else [])
+
+
+def test_editar_lembrete_preserva_criacao_e_atualiza_edicao(app, ctrl, relogioFixo):
+    criado = relogioFixo[0]
+    registar(ctrl, HOJE)
+    app.ctrlLembretes.adicionarLembrete(HOJE, Lembrete("Medicação", time(8), "Diária", "Tomar"))
+    original = app.ctrlLembretes.obterLembretes()[0]
+    assert (original.criadoEm, original.editadoEm) == (criado, None)
+
+    for horas in (1, 5):  # cada edição atualiza editadoEm
+        relogioFixo[0] = criado + timedelta(hours=horas)
+        novo = Lembrete("Hidratação", time(9), "Semanal", f"Água {horas}", ativo=False)
+        app.ctrlLembretes.editarLembrete(original.id, novo)
+        (lido,) = app.ctrlLembretes.obterLembretes()
+        assert lido == novo
+        assert (lido.id, lido.criadoEm, lido.editadoEm) == (original.id, criado, relogioFixo[0])
+    assert app.ctrlLembretes.obterLembretesAtivos() == []
+
+    # voltar a guardar o registo do dia reescreve os lembretes sem perder os dados
+    registar(ctrl, HOJE, notas="outra")
+    (depois,) = app.ctrlLembretes.obterLembretes()
+    assert (depois.id, depois.criadoEm, depois.editadoEm) == (lido.id, criado, relogioFixo[0])
+
+
+def test_editar_lembrete_invalido_nao_altera_nada(app, ctrl):
+    registar(ctrl, HOJE)
+    lembrete = Lembrete("Medicação", time(8), "Diária", "Tomar")
+    app.ctrlLembretes.adicionarLembrete(HOJE, lembrete)
+    idLembrete = app.ctrlLembretes.obterLembretes()[0].id
+    with pytest.raises(ValueError):
+        app.ctrlLembretes.editarLembrete(
+            idLembrete, Lembrete("Medicação", time(8), "Mensal", "Tomar")
+        )
+    with pytest.raises(LookupError):
+        app.ctrlLembretes.editarLembrete(idLembrete + 1, lembrete)
+    (lido,) = app.ctrlLembretes.obterLembretes()
+    assert (lido, lido.editadoEm) == (lembrete, None)
+
+
+def test_lembretes_do_dia_so_incluem_os_que_tocam_hoje(app, ctrl):
+    registar(ctrl, HOJE)
+    for horario, frequencia, ativo in (
+        (time(11), "Diária", True), (time(9), "Diária", True), (time(11), "Única", False),
+    ):
+        app.ctrlLembretes.adicionarLembrete(
+            HOJE, Lembrete("Hidratação", horario, frequencia, "Água", ativo)
+        )
+    # às 10:00, o das 09:00 só começa amanhã
+    assert [m.horario for m in app.ctrlLembretes.obterLembretesDoDia()] == [time(11)]
+
+
+# --- CU04/R8.1: alerta ativo ---
+
+
+def test_alerta_ativo_acompanha_os_registos_guardados(app, ctrl):
+    assert ctrl.obterAlertaAtivo() is None
+    registar(ctrl, HOJE, {"COLICAS": "Severo"}, emFaseMenstrual=True)
+    assert ctrl.obterAlertaAtivo().sintomas == ["Cólicas"]
+    registar(ctrl, HOJE, {"COLICAS": "Ligeiro"}, emFaseMenstrual=True)
+    assert ctrl.obterAlertaAtivo() is None
+
+
+def test_alerta_nao_transita_para_o_ciclo_seguinte(app, ctrl):
+    registar(ctrl, HOJE - timedelta(days=28), {"FLUXO": "Severo"}, emFaseMenstrual=True)
+    assert ctrl.obterAlertaAtivo() is not None
+    registar(ctrl, HOJE, {"FLUXO": "Ligeiro"}, emFaseMenstrual=True)
+    assert ctrl.obterAlertaAtivo() is None
+
+
+# --- Arranque e dados de demonstração ---
+
+
+def test_argumento_db(tmp_path):
+    assert lerArgumentos([]).db == CAMINHO_BD
+    assert lerArgumentos(["--db", str(tmp_path / "a.sqlite")]).db == tmp_path / "a.sqlite"
+    for invalido in (tmp_path, tmp_path / "nao_existe" / "a.sqlite"):
+        with pytest.raises(SystemExit):
+            lerArgumentos(["--db", str(invalido)])
+
+
+def test_bases_de_dados_diferentes_sao_independentes(tmp_path):
+    a, b = (AplicacaoPeriodTracking(str(tmp_path / f"{n}.sqlite")) for n in "ab")
+    try:
+        a.ctrlPerfil.criarPerfil("Ana", date(2000, 1, 1))
+        assert b.ctrlPerfil.obterPerfil() is None
+    finally:
+        a.fechar()
+        b.fechar()
+
+
+def test_seed_demo_cria_tres_meses_com_alerta_e_recusa_repetir(tmp_path):
+    caminho = str(tmp_path / "demo.sqlite")
+    assert popular(caminho, hoje=lambda: HOJE) == 94
+    app = AplicacaoPeriodTracking(caminho, hoje=lambda: HOJE)
+    try:
+        alerta = app.ctrlSintomas.obterAlertaAtivo()
+        assert alerta.sintomas == ["Falta de energia", "Fluxo menstrual"]
+        assert "8 dias consecutivos" in alerta.motivo
+        assert app.ctrlPrevisoes.obterPrevisao().duracaoMediaCiclo == 28
+        assert app.ctrlPerfil.obterPerfil().regiao is None
+        assert len(app.ctrlLembretes.obterLembretes()) == 2
+    finally:
+        app.fechar()
+    with pytest.raises(ValueError):
+        popular(caminho, hoje=lambda: HOJE)
 
 
 # --- CU06: relatórios ---

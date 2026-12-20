@@ -1,7 +1,7 @@
 """Testes de unidade do domínio (caixa fechada, caixa aberta IF-IF, negativos)."""
 
 import ast
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -10,6 +10,7 @@ from dominio.entidades import (
     ADVERTENCIA_CLINICA,
     OBJETIVO_MONITORIZACAO,
     EscalaIntensidade,
+    Lembrete,
     NotaClinica,
     ProfissionalSaude,
     Recomendacao,
@@ -30,7 +31,6 @@ from dominio.servicos_clinicos import (
 
 COLICAS = SintomaBase("COLICAS", "Cólicas", "Dor", "Menstrual", "Severo")
 HUMOR = SintomaBase("HUMOR", "Alterações de humor", "Humor", "Intermenstrual", "Moderado")
-CATALOGO = [COLICAS, HUMOR]
 
 
 def menstruacao(inicio: date, dias: int = 5) -> list[RegistoDiario]:
@@ -182,74 +182,175 @@ def test_previsao_rejeita_objetivo_desconhecido():
         MotorPrevisoes().recalcularEstimativas([], "Outro")
 
 
-# --- ServicoTriagem (R8.1): ramos IF-IF ---
+# --- ServicoTriagem (R8.1): ramos IF-IF e casos limite ---
 
 D1, D2 = date(2026, 1, 2), date(2026, 1, 15)
+FLUXO = SintomaBase("FLUXO", "Fluxo menstrual", "Fluxo", "Menstrual", "Severo")
 
 
+def triar(registos, catalogo=(FLUXO, COLICAS, HUMOR)):
+    return ServicoTriagem().avaliarSintomatologiaCicloAtual(registos, list(catalogo))
+
+
+def periodo(sintoma, *intensidades, inicio=D1):
+    """Um dia de período por intensidade; None é um dia sem esse sintoma."""
+    return [
+        registo(inicio + timedelta(days=i), True, *([(sintoma, v)] if v else []))
+        for i, v in enumerate(intensidades)
+    ]
+
+
+@pytest.mark.parametrize("sintoma", [COLICAS, FLUXO], ids=lambda s: s.codigo)
 @pytest.mark.parametrize(
-    "registos, sintomas, excertos, excluidos",
+    "intensidades, razao",
     [
-        pytest.param(
-            [registo(D1, True, (COLICAS, "Severo"))],
-            ["Cólicas"], ["na fase menstrual: Cólicas"], ["fora da fase"],
-            id="alerta_menstrual",
-        ),
-        pytest.param(
-            [registo(D2, False, (HUMOR, "Moderado"))],
-            ["Alterações de humor"], ["fora da fase menstrual: Alterações de humor"],
-            ["na fase"], id="alerta_intermenstrual",
-        ),
-        pytest.param(
-            [registo(D1, True, (COLICAS, "Severo")), registo(D2, False, (HUMOR, "Severo"))],
-            ["Cólicas", "Alterações de humor"],
-            ["na fase menstrual: Cólicas", "fora da fase menstrual: Alterações de humor"],
-            [], id="alerta_ambas_as_fases",
-        ),
+        (["Severo"], "intensidade severa no único dia de período registado"),
+        (["Severo"] * 3, "intensidade severa em todos os 3 dias de período registados"),
+        (["Severo", "Severo", "Moderado"], None),
+        (["Severo", None], None),
+        (["Moderado"] * 3, None),
     ],
+    ids=["um_dia", "todos", "nem_todos", "dia_sem_resposta", "nenhum_severo"],
 )
-def test_triagem_com_alerta(registos, sintomas, excertos, excluidos):
-    alerta = ServicoTriagem().avaliarSintomatologiaCicloAtual(registos, CATALOGO)
-    assert alerta is not None
-    assert alerta.sintomas == sintomas
-    assert all(e in alerta.motivo for e in excertos)
-    assert not any(e in alerta.motivo for e in excluidos)
-    assert alerta.advertenciaClinica == ADVERTENCIA_CLINICA
+def test_triagem_a_severo_em_todos_os_dias_de_periodo(sintoma, intensidades, razao):
+    alerta = triar(periodo(sintoma, *intensidades))
+    if razao is None:
+        assert alerta is None
+    else:
+        assert alerta.motivo == f"{sintoma.designacao}: {razao}."
+        assert alerta.sintomas == [sintoma.designacao]
+        assert alerta.advertenciaClinica == ADVERTENCIA_CLINICA
+
+
+def test_triagem_a_ignora_dias_fora_do_periodo():
+    registos = [*periodo(COLICAS, "Severo", "Severo"), registo(D2, False, (HUMOR, "Ligeiro"))]
+    assert triar(registos).sintomas == ["Cólicas"]
+
+
+def test_triagem_a_exige_o_mesmo_sintoma_em_todos_os_dias():
+    registos = [registo(D1, True, (COLICAS, "Severo")),
+                registo(D1 + timedelta(days=1), True, (FLUXO, "Severo"))]
+    assert triar(registos) is None
+
+
+@pytest.mark.parametrize("dias, alerta", [(7, False), (8, True)])
+def test_triagem_b_limite_de_dias_de_fluxo(dias, alerta):
+    resultado = triar(periodo(FLUXO, *["Ligeiro"] * dias))
+    if alerta:
+        assert resultado.motivo == "Fluxo menstrual: presente durante 8 dias consecutivos."
+        assert resultado.sintomas == ["Fluxo menstrual"]
+    else:
+        assert resultado is None
+
+
+@pytest.mark.parametrize("meio", ["Ausente", None], ids=["ausente", "sem_resposta"])
+def test_triagem_b_interrupcao_quebra_a_sequencia(meio):
+    assert triar(periodo(FLUXO, *["Moderado"] * 5, meio, *["Moderado"] * 5)) is None
+
+
+def test_triagem_b_dia_por_registar_quebra_a_sequencia():
+    registos = periodo(FLUXO, *["Moderado"] * 4)
+    registos += periodo(FLUXO, *["Moderado"] * 4, inicio=D1 + timedelta(days=5))
+    assert triar(registos) is None
+
+
+def test_triagem_b_nao_depende_da_ordem_e_atravessa_o_mes():
+    registos = periodo(FLUXO, *["Ligeiro"] * 8, inicio=date(2026, 1, 28))
+    assert triar(registos[::-1]) is not None
+
+
+def diasSeveros(quantos, sintoma=HUMOR):
+    # alternados e em ambas as fases: a regra conta dias, seguidos ou não
+    return [
+        registo(D1 + timedelta(days=2 * i), i == 0, (sintoma, "Severo"))
+        for i in range(quantos)
+    ]
+
+
+@pytest.mark.parametrize("dias, alerta", [(3, False), (4, True)])
+def test_triagem_c_limite_de_dias_severos(dias, alerta):
+    resultado = triar(diasSeveros(dias))
+    if alerta:
+        assert resultado.motivo == (
+            "Alterações de humor: intensidade severa em 4 dias do ciclo atual."
+        )
+        assert resultado.sintomas == ["Alterações de humor"]
+    else:
+        assert resultado is None
+
+
+def test_triagem_c_moderado_nao_conta():
+    registos = diasSeveros(3) + [registo(D2, False, (HUMOR, "Moderado"))]
+    assert triar(registos) is None
+
+
+def test_triagem_c_nao_soma_sintomas_diferentes():
+    energia = SintomaBase("ENERGIA", "Falta de energia", "Energia", "Intermenstrual", "Severo")
+    registos = diasSeveros(3) + [registo(D2, False, (energia, "Severo"))]
+    assert triar(registos, [HUMOR, energia]) is None
 
 
 @pytest.mark.parametrize(
     "registos",
-    [
-        pytest.param([], id="sem_registos"),
-        pytest.param([registo(D1, True)], id="sem_sintomas"),
-        pytest.param([registo(D1, True, (COLICAS, "Moderado"))], id="menstrual_abaixo"),
-        pytest.param([registo(D2, False, (HUMOR, "Ligeiro"))], id="intermenstrual_abaixo"),
-    ],
+    [[], [registo(D1, True)], [registo(D2, False)]],
+    ids=["sem_registos", "periodo_sem_sintomas", "fora_do_periodo_sem_sintomas"],
 )
-def test_triagem_sem_alerta(registos):
-    assert ServicoTriagem().avaliarSintomatologiaCicloAtual(registos, CATALOGO) is None
+def test_triagem_sem_dados_nao_alerta(registos):
+    assert triar(registos) is None
 
 
-def test_triagem_usa_limiar_do_catalogo():
-    maisSensivel = SintomaBase("COLICAS", "Cólicas", "Dor", "Menstrual", "Ligeiro")
-    registos = [registo(D1, True, (COLICAS, "Ligeiro"))]
-    servico = ServicoTriagem()
-    assert servico.avaliarSintomatologiaCicloAtual(registos, CATALOGO) is None
-    assert servico.avaliarSintomatologiaCicloAtual(registos, [maisSensivel]) is not None
+def test_triagem_junta_todos_os_motivos_sem_repetir_sintomas():
+    registos = periodo(FLUXO, *["Severo"] * 8) + [
+        registo(D1 + timedelta(days=10 + i), False, (HUMOR, "Severo")) for i in range(4)
+    ]
+    alerta = triar(registos)
+    assert alerta.sintomas == ["Fluxo menstrual", "Alterações de humor"]
+    assert "em todos os 8 dias de período" in alerta.motivo
+    assert "em 4 dias do ciclo atual" in alerta.motivo
+    assert "durante 8 dias consecutivos" in alerta.motivo
 
 
 def test_triagem_nao_perde_sintoma_fora_do_catalogo():
-    registos = [registo(D1, True, (COLICAS, "Severo"))]
-    assert ServicoTriagem().avaliarSintomatologiaCicloAtual(registos, []) is not None
+    assert triar(periodo(COLICAS, "Severo"), []).sintomas == ["Cólicas"]
 
 
-def test_triagem_nao_repete_sintomas():
-    registos = [
-        registo(D1, True, (COLICAS, "Severo")),
-        registo(D1 + timedelta(days=1), True, (COLICAS, "Severo")),
-    ]
-    alerta = ServicoTriagem().avaliarSintomatologiaCicloAtual(registos, CATALOGO)
-    assert alerta.sintomas == ["Cólicas"]
+# --- Lembrete: frequência (R7) ---
+
+QUARTA = date(2026, 1, 7)
+
+
+def lembrete(horario, frequencia, criado, editado=None):
+    return Lembrete("Hidratação", horario, frequencia, "Água", criadoEm=criado, editadoEm=editado)
+
+
+@pytest.mark.parametrize(
+    "horario, frequencia, dias",
+    [
+        # criado quarta-feira às 14:00:30; dias desde a criação em que toca
+        (time(15, 0), "Diária", [0, 1, 2, 3, 4, 5, 6, 7]),
+        (time(14, 0), "Diária", [0, 1, 2, 3, 4, 5, 6, 7]),
+        (time(9, 0), "Diária", [1, 2, 3, 4, 5, 6, 7]),
+        (time(15, 0), "Semanal", [0, 7]),
+        (time(9, 0), "Semanal", [7]),
+        (time(15, 0), "Única", [0]),
+        (time(9, 0), "Única", [1]),
+    ],
+)
+def test_lembrete_ocorre_segundo_a_frequencia(horario, frequencia, dias):
+    m = lembrete(horario, frequencia, datetime(2026, 1, 7, 14, 0, 30))
+    assert [d for d in range(-1, 8) if m.ocorreEm(QUARTA + timedelta(days=d))] == dias
+
+
+def test_lembrete_unico_volta_a_tocar_depois_de_editado():
+    m = lembrete(time(15, 0), "Única", datetime(2026, 1, 7, 14), datetime(2026, 1, 9, 10))
+    assert not m.ocorreEm(QUARTA)
+    assert m.ocorreEm(date(2026, 1, 9))
+
+
+def test_lembrete_semanal_mantem_o_dia_da_semana_depois_de_editado():
+    m = lembrete(time(15, 0), "Semanal", datetime(2026, 1, 7, 14), datetime(2026, 1, 9, 10))
+    assert not m.ocorreEm(date(2026, 1, 9))
+    assert m.ocorreEm(date(2026, 1, 14))
 
 
 def test_analise_trimestral_e_stub_explicito():

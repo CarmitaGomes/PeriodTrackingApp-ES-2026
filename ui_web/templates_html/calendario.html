@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% block titulo %}Calendário{% endblock %}
 
+{% macro camposLembrete(lembrete=None) %}
+<label>Tipo
+  <select name="tipo">{% for tipo in tiposLembrete %}<option {{ 'selected' if lembrete and lembrete.tipo == tipo }}>{{ tipo }}</option>{% endfor %}</select>
+</label>
+<label>Hora <input name="horario" type="time" value="{{ lembrete.horario.strftime('%H:%M') if lembrete else '09:00' }}" required></label>
+<label>Frequência
+  <select name="frequencia">{% for frequencia in frequencias %}<option {{ 'selected' if lembrete and lembrete.frequencia == frequencia }}>{{ frequencia }}</option>{% endfor %}</select>
+</label>
+<label>Mensagem <input name="mensagem" value="{{ lembrete.mensagem if lembrete }}" required maxlength="200" autocomplete="off"></label>
+{% endmacro %}
+
 {% block scripts %}
 <script type="module" src="{{ url_for('static', filename='calendario.js') }}"></script>
 {% endblock %}
@@ -57,29 +68,34 @@
 
 <section class="cartao">
   <h2>Lembretes</h2>
-  <ul>
-    {% for lembrete in lembretes %}
-    <li>{{ lembrete.tipo }}: {{ lembrete.mensagem }} ({{ lembrete.horario.strftime('%H:%M') }}, {{ lembrete.frequencia }})</li>
-    {% else %}
-    <li>Sem lembretes ativos.</li>
-    {% endfor %}
-  </ul>
+  {% for lembrete in lembretes %}
+  <details class="lembrete {{ 'inativo' if not lembrete.ativo }}">
+    <summary>{{ lembrete.tipo }}: {{ lembrete.mensagem }} ({{ lembrete.horario.strftime('%H:%M') }}, {{ lembrete.frequencia }}{{ ', inativo' if not lembrete.ativo }})</summary>
+    <form class="form-lembrete" data-id="{{ lembrete.id }}">
+      {{ camposLembrete(lembrete) }}
+      <label class="opcao"><input name="ativo" type="checkbox" {{ 'checked' if lembrete.ativo }}> Ativo</label>
+      <p class="ajuda">
+        Criado em {{ lembrete.criadoEm.strftime('%d/%m/%Y') }}.
+        {% if lembrete.editadoEm %}Editado em {{ lembrete.editadoEm.strftime('%d/%m/%Y às %H:%M') }}.{% endif %}
+      </p>
+      <button type="submit">Guardar alterações</button>
+      <p class="estado" role="status" aria-live="polite"></p>
+    </form>
+  </details>
+  {% endfor %}
+  {% if aproximacao %}
+  <p>{{ aproximacao.tipo }}: {{ aproximacao.mensagem }} <span class="ajuda">(aviso automático)</span></p>
+  {% endif %}
+  {% if not lembretes and not aproximacao %}<p>Sem lembretes.</p>{% endif %}
   <details>
     <summary>Adicionar lembrete</summary>
-    <form id="form-lembrete">
+    <form class="form-lembrete">
       <label>Dia do registo associado
         <input name="data" type="date" value="{{ hojeIso }}" max="{{ hojeIso }}" required>
       </label>
-      <label>Tipo
-        <select name="tipo">{% for tipo in tiposLembrete %}<option>{{ tipo }}</option>{% endfor %}</select>
-      </label>
-      <label>Hora <input name="horario" type="time" value="09:00" required></label>
-      <label>Frequência
-        <select name="frequencia"><option>Diária</option><option>Semanal</option><option>Única</option></select>
-      </label>
-      <label>Mensagem <input name="mensagem" required maxlength="200" autocomplete="off"></label>
+      {{ camposLembrete() }}
       <button type="submit">Adicionar</button>
-      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+      <p class="estado" role="status" aria-live="polite"></p>
     </form>
   </details>
 </section>

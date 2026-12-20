@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, time
+from dataclasses import replace
+from datetime import date, datetime, time
+from typing import Optional
 
 from dominio.entidades import (
+    FREQUENCIAS_LEMBRETE,
     OBJETIVO_MONITORIZACAO,
     Lembrete,
     NotaClinica,
@@ -67,43 +70,74 @@ class ControladorLembretes:
         repositorioRegistos: IRepositorioRegistos,
         controladorPrevisoes: ControladorPrevisoes,
         hoje: Callable[[], date] = date.today,
+        agora: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._registos = repositorioRegistos
         self._previsoes = controladorPrevisoes
         self._hoje = hoje
+        self._agora = agora
 
     def adicionarLembrete(self, dataRegisto: date, lembrete: Lembrete) -> None:
+        self._exigirFrequencia(lembrete)
         registo = self._registos.obterRegisto(dataRegisto)
         if registo is None:
             raise ValueError("Não existe registo diário nessa data.")
         if registo.nota is None:
             registo.nota = NotaClinica()
-        registo.nota.lembretes.append(lembrete)
+        registo.nota.lembretes.append(
+            replace(lembrete, id=None, criadoEm=self._instante(), editadoEm=None)
+        )
         if not self._registos.guardarRegisto(registo):
             raise RuntimeError("Não foi possível guardar o lembrete.")
 
-    def obterLembretesAtivos(self) -> list[Lembrete]:
-        """Lembretes guardados e, se for o caso, o de aproximação do ciclo."""
-        lembretes = [
+    def editarLembrete(self, idLembrete: int, lembrete: Lembrete) -> None:
+        """Substitui o conteúdo, mantendo a data de criação e o dia associado."""
+        self._exigirFrequencia(lembrete)
+        alterado = replace(lembrete, id=idLembrete, editadoEm=self._instante())
+        if not self._registos.atualizarLembrete(alterado):
+            raise LookupError("O lembrete já não existe.")
+
+    def obterLembretes(self) -> list[Lembrete]:
+        """Todos os lembretes guardados, incluindo os inativos."""
+        return [
             lembrete
             for registo in self._registos.obterHistorico(MESES_HISTORICO)
             if registo.nota is not None
             for lembrete in registo.nota.lembretes
-            if lembrete.ativo
         ]
+
+    def obterLembreteAproximacao(self) -> Optional[Lembrete]:
+        """Aviso calculado a partir da previsão: não é guardado nem tem id."""
         proxima = self._previsoes.obterPrevisao().proximaMenstruacao
-        if proxima is not None:
-            dias = (proxima - self._hoje()).days
-            if 0 <= dias <= self.DIAS_AVISO_CICLO:
-                lembretes.append(
-                    Lembrete(
-                        TipoLembrete.APROXIMACAO_CICLO,
-                        time(9, 0),
-                        "Única",
-                        f"Próxima menstruação estimada para {proxima:%d/%m/%Y}.",
-                    )
-                )
-        return lembretes
+        if proxima is None:
+            return None
+        if not 0 <= (proxima - self._hoje()).days <= self.DIAS_AVISO_CICLO:
+            return None
+        return Lembrete(
+            TipoLembrete.APROXIMACAO_CICLO,
+            time(9, 0),
+            "Única",
+            f"Próxima menstruação estimada para {proxima:%d/%m/%Y}.",
+        )
+
+    def obterLembretesAtivos(self) -> list[Lembrete]:
+        """Lembretes guardados e, se for o caso, o de aproximação do ciclo."""
+        ativos = [m for m in self.obterLembretes() if m.ativo]
+        aproximacao = self.obterLembreteAproximacao()
+        return [*ativos, aproximacao] if aproximacao else ativos
+
+    def obterLembretesDoDia(self) -> list[Lembrete]:
+        """Lembretes ativos que tocam hoje, segundo a frequência de cada um."""
+        hoje = self._hoje()
+        return [m for m in self.obterLembretesAtivos() if m.ocorreEm(hoje)]
+
+    def _instante(self) -> datetime:
+        return self._agora().replace(microsecond=0)
+
+    @staticmethod
+    def _exigirFrequencia(lembrete: Lembrete) -> None:
+        if lembrete.frequencia not in FREQUENCIAS_LEMBRETE:
+            raise ValueError(f"Frequência não suportada: {lembrete.frequencia!r}")
 
 
 class ControladorRecomendacoes:

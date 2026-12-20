@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block titulo %}Relatório{% endblock %}
 
+{% block scripts %}
+{% if perfil.regiao %}<script type="module" src="{{ url_for('static', filename='recomendacao.js') }}"></script>{% endif %}
+{% endblock %}
+
 {% block conteudo %}
 <h1>Relatório para consulta</h1>
 <form class="cartao" action="{{ url_for('descarregarRelatorio') }}" method="get">
@@ -20,4 +24,14 @@
   </p>
   <button type="submit">Descarregar PDF</button>
 </form>
+
+{% if perfil.regiao %}
+{# Revogar o consentimento tem de ser possível mesmo sem alerta ativo (RGPD). #}
+<section class="cartao">
+  <h2>A minha região</h2>
+  <p>Guardou neste dispositivo a região <strong>{{ perfil.regiao }}</strong>, usada só para sugerir profissionais de saúde.</p>
+  <button type="button" id="botao-revogar" class="secundario">Apagar a minha região</button>
+  <p id="estado" class="estado" role="status" aria-live="polite"></p>
+</section>
+{% endif %}
 {% endblock %}

@@ -2,7 +2,7 @@
 
 import re
 import time as relogio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -16,7 +16,9 @@ PERFIL = {"primeiroNome": "Zulmira", "dataNascimento": "1991-07-23"}
 
 @pytest.fixture
 def app():
-    aplicacao = AplicacaoPeriodTracking(":memory:", hoje=lambda: HOJE)
+    aplicacao = AplicacaoPeriodTracking(
+        ":memory:", hoje=lambda: HOJE, agora=lambda: datetime(2026, 5, 31, 10, 0)
+    )
     yield aplicacao
     aplicacao.fechar()
 
@@ -101,8 +103,8 @@ def test_formulario_assume_hoje_e_avisa_sobre_privacidade(web):
     assert 'id="aviso-privacidade"' in html
     assert "evite escrever o seu nome" in html
     assert 'aria-describedby="aviso-privacidade"' in html
-    # o pedido de região existe, mas escondido até alerta ou pedido (R10)
-    assert '<form id="form-regiao" hidden>' in html
+    # a região só é pedida na página de recomendação, após um alerta (R10)
+    assert 'id="form-regiao"' not in html
 
 
 @pytest.mark.parametrize(
@@ -131,7 +133,10 @@ def test_ficheiros_js_servidos_com_tipo_correto(web):
         "interpretar_perfil",
         "perfil",
         "registo",
+        "interpretar_registo",
         "calendario",
+        "lembretes",
+        "recomendacao",
     ):
         resposta = web.get(f"/static/{nome}.js")
         assert resposta.status_code == 200
@@ -374,26 +379,75 @@ def test_regiao_sem_consentimento_explicito_nao_e_guardada(app, web, pedido, cod
     assert app.ctrlPerfil.obterPerfil().regiao is None
 
 
-def test_recomendacoes_antes_e_depois_do_consentimento(web):
-    antes = web.post("/api/recomendacoes", json={"motivo": "Cólicas"}).json
-    assert antes["necessitaRegiao"] is True
-    assert [r["profissional"] for r in antes["recomendacoes"]] == [None]
+def criarAlerta(web):
+    submeter(web, sintomas={"COLICAS": "Severo"}, emFaseMenstrual=True)
 
-    regiao = {"regiao": "Algarve", "consentimento": True}
+
+def test_recomendacao_bloqueada_sem_alerta_ativo(web):
+    resposta = web.get("/recomendacao")
+    assert (resposta.status_code, resposta.location) == (302, "/ciclo?aviso=sem-alerta")
+    assert "Não há alertas ativos" in web.get(resposta.location).text
+    assert "Não há alertas ativos" not in web.get("/ciclo").text
+
+    criarAlerta(web)
+    assert web.get("/recomendacao").status_code == 200
+    assert "Não há alertas ativos" not in web.get("/ciclo?aviso=sem-alerta").text
+
+    # corrigir o registo desfaz o alerta e volta a bloquear
+    submeter(web, sintomas={"COLICAS": "Ligeiro"}, emFaseMenstrual=True)
+    assert web.get("/recomendacao").status_code == 302
+
+
+def test_recomendacao_sem_perfil_pede_perfil(semPerfil):
+    assert semPerfil.get("/recomendacao").location == "/registo"
+
+
+def test_recomendacao_antes_e_depois_do_consentimento(web):
+    criarAlerta(web)
+    antes = web.get("/recomendacao").text
+    assert "consulta presencial de Ginecologia" in antes
+    assert 'id="form-regiao"' in antes
+    assert re.search(r'name="consentimento" type="checkbox" required>', antes)
+    assert "Autorizar e procurar" in antes
+    assert "Exemplo" not in antes and 'id="botao-revogar"' not in antes
+
+    regiao = {"regiao": "Lisboa", "consentimento": True}
     assert web.put("/api/perfil/regiao", json=regiao).status_code == 200
-    depois = web.post("/api/recomendacoes", json={"motivo": "Cólicas"}).json
-    assert depois["necessitaRegiao"] is False
-    assert depois["recomendacoes"][0]["profissional"]["regiao"] == "Algarve"
+    depois = web.get("/recomendacao").text
+    assert "Dra. Exemplo Lisboa" in depois and "lisboa@example.com" in depois
+    assert "Exemplo Norte" not in depois
+    assert 'id="form-regiao"' not in depois
+    assert "Apagar a minha região" in depois
 
-    for resposta in (antes, depois):
-        assert resposta["advertenciaClinica"] == ADVERTENCIA_CLINICA
-        assert all(
-            r["advertenciaClinica"] == ADVERTENCIA_CLINICA
-            for r in resposta["recomendacoes"]
-        )
+    for html in (antes, depois):
+        assert html.count(ADVERTENCIA_CLINICA) == 1
 
     assert web.delete("/api/perfil/regiao").status_code == 200
-    assert web.post("/api/recomendacoes", json={}).json["necessitaRegiao"] is True
+    assert 'id="form-regiao"' in web.get("/recomendacao").text
+
+
+def test_regiao_sem_profissionais_mostra_recomendacao_generica(web):
+    criarAlerta(web)
+    web.put("/api/perfil/regiao", json={"regiao": "Madeira", "consentimento": True})
+    html = web.get("/recomendacao").text
+    assert "não temos profissionais registados na região Madeira" in html
+    assert "Fale com o seu médico" in html
+
+
+def test_regiao_pode_ser_apagada_mesmo_sem_alerta_ativo(web):
+    assert "Apagar a minha região" not in web.get("/relatorio").text
+    web.put("/api/perfil/regiao", json={"regiao": "Norte", "consentimento": True})
+    assert web.get("/recomendacao").status_code == 302
+    assert "Apagar a minha região" in web.get("/relatorio").text
+
+
+def test_banner_de_alerta_no_ciclo_mostra_o_motivo(web):
+    assert "Alerta sintomas" not in web.get("/ciclo").text
+    criarAlerta(web)
+    html = web.get("/ciclo").text
+    assert 'class="banner sintomas' in html
+    assert "Cólicas: intensidade severa no único dia de período registado." in html
+    assert 'href="/recomendacao"' in html
 
 
 # --- Lembretes ---
@@ -419,6 +473,62 @@ def test_lembrete_aparece_no_calendario_com_html_escapado(web):
 def test_lembrete_invalido_devolve_400(web, campos):
     submeter(web)
     assert web.post("/api/lembretes", json=LEMBRETE | campos).status_code == 400
+
+
+def test_editar_lembrete_pelo_calendario(web):
+    submeter(web)
+    web.post("/api/lembretes", json=LEMBRETE)
+    idLembrete = re.search(r'data-id="(\d+)"', web.get("/calendario").text)[1]
+    novo = {"tipo": "Hidratação", "horario": "14:43", "frequencia": "Semanal",
+            "mensagem": "Beber água", "ativo": False}
+    assert web.put(f"/api/lembretes/{idLembrete}", json=novo).status_code == 200
+    html = web.get("/calendario").text
+    assert "Hidratação: Beber água (14:43, Semanal, inativo)" in html
+    assert "Criado em 31/05/2026." in html
+    assert "Editado em 31/05/2026 às 10:00." in html
+    assert web.get("/api/lembretes/hoje").json == {"lembretes": []}
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [{"tipo": "Outro"}, {"horario": "25:00"}, {"mensagem": " "}, {"frequencia": "Mensal"},
+     {"ativo": "sim"}],
+    ids=lambda c: next(iter(c)),
+)
+def test_editar_lembrete_invalido_devolve_400(web, campos):
+    submeter(web)
+    web.post("/api/lembretes", json=LEMBRETE)
+    assert web.put("/api/lembretes/1", json=LEMBRETE | campos).status_code == 400
+    assert "Tomar" in web.get("/calendario").text
+
+
+def test_editar_lembrete_inexistente_devolve_404(web):
+    resposta = web.put("/api/lembretes/99", json=LEMBRETE)
+    assert (resposta.status_code, resposta.json["erro"]) == (404, "O lembrete já não existe.")
+
+
+def test_lembretes_de_hoje_para_o_verificador_do_navegador(web):
+    submeter(web, data="2026-05-03", emFaseMenstrual=True)  # previsão: 31 de maio
+    submeter(web)
+    web.post("/api/lembretes", json=LEMBRETE | {"horario": "14:43", "mensagem": "Tomar"})
+    web.post("/api/lembretes", json=LEMBRETE)  # 08:30 já passou: só amanhã
+    assert web.get("/api/lembretes/hoje").json["lembretes"] == [
+        {"id": 1, "tipo": "Medicação", "horario": "14:43", "mensagem": "Tomar"},
+        {"id": None, "tipo": "Aproximação do ciclo", "horario": "09:00",
+         "mensagem": "Próxima menstruação estimada para 31/05/2026."},
+    ]
+
+
+@pytest.mark.parametrize("pagina", ["/ciclo", "/registo", "/calendario", "/relatorio"])
+def test_verificador_de_lembretes_em_todas_as_paginas(web, pagina):
+    html = web.get(pagina).text
+    assert "lembretes.js" in html
+    for modelo in ("hidratacao", "medicacao", "aproximacao"):
+        assert f'<template id="modelo-{modelo}">' in html
+
+
+def test_verificador_de_lembretes_ausente_sem_perfil(semPerfil):
+    assert "lembretes.js" not in semPerfil.get("/registo").text
 
 
 # --- Relatório PDF (R9) ---
@@ -455,7 +565,7 @@ def test_registo_triagem_e_previsao_em_menos_de_2_segundos(tmp_path):
             app.ctrlSintomas.obterDadosParaData(dia)
             menstrual = i % 28 < 5
             app.ctrlSintomas.submeterRegistoDiario(
-                dia, {"COLICAS" if menstrual else "HUMOR": "Ligeiro"}, "nota",
+                dia, {"COLICAS": "Severo"} if menstrual else {"HUMOR": "Ligeiro"}, "nota",
                 emFaseMenstrual=menstrual,
             )
         web = app.servidor.test_client()

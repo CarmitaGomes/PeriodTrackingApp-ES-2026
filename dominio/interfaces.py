@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:  # evita o ciclo de importação com entidades.py
     from dominio.entidades import (
+        Lembrete,
         ProfissionalSaude,
         RegistoDiario,
         Relatorio,
@@ -35,6 +36,10 @@ class IRepositorioRegistos(ABC):
 
     @abstractmethod
     def obterRegistosCicloAtual(self) -> list[RegistoDiario]: ...
+
+    @abstractmethod
+    def atualizarLembrete(self, lembrete: Lembrete) -> bool:
+        """Altera o lembrete com esse `id`, sem tocar na data de criação."""
 
 
 class IRepositorioCatalogos(ABC):

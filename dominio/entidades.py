@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Optional
 from uuid import UUID, uuid4
@@ -12,6 +12,8 @@ from dominio.interfaces import IHistoricoClinico, IRepositorioRegistos
 
 OBJETIVO_MONITORIZACAO = "Monitorização Menstrual"
 PERIODOS_RELATORIO = (3, 6, 9, 12)
+FREQUENCIAS_LEMBRETE = ("Diária", "Semanal", "Única")
+CODIGO_FLUXO = "FLUXO"
 ADVERTENCIA_CLINICA = (
     "Aviso: esta triagem é meramente informativa e não substitui o "
     "diagnóstico médico presencial."
@@ -87,9 +89,33 @@ class Lembrete:
     frequencia: str
     mensagem: str
     ativo: bool = True
+    # Metadados de persistência: não contam para a igualdade entre lembretes.
+    id: Optional[int] = field(default=None, compare=False)
+    criadoEm: Optional[datetime] = field(default=None, compare=False)
+    editadoEm: Optional[datetime] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         self.tipo = TipoLembrete(self.tipo)
+
+    def ocorreEm(self, dia: date) -> bool:
+        """Se o lembrete toca nesse dia, segundo a frequência.
+
+        A primeira ocorrência é a próxima vez que o relógio marca `horario`
+        depois da criação (ou da última edição). O semanal repete-se no dia da
+        semana em que foi criado.
+        """
+        referencia = self.editadoEm or self.criadoEm
+        if referencia is None:
+            return True
+        primeira = referencia.date()
+        if self.horario < referencia.time().replace(second=0, microsecond=0):
+            primeira += timedelta(days=1)
+        if self.frequencia == "Única":
+            return dia == primeira
+        if self.frequencia == "Semanal":
+            criacao = self.criadoEm or referencia
+            return dia >= primeira and dia.weekday() == criacao.weekday()
+        return dia >= primeira
 
 
 @dataclass

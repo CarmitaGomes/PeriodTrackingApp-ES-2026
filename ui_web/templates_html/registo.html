@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_banner.html" import banner %}
 {% block titulo %}{{ 'Sintomas' if perfil else 'Criar conta' }}{% endblock %}
 
 {# Material Symbols: calendar_today #}
@@ -88,35 +89,14 @@
 
 <section id="resultado" class="cartao" hidden>
   <h2>Resultado</h2>
-  <div id="alerta" class="alerta" role="alert" hidden></div>
+  <div id="alerta" role="alert" hidden>
+    {% call banner('sintomas', 'Alerta sintomas:') %}
+    <a class="botao escuro" href="{{ url_for('paginaRecomendacao') }}">Recomendação médica</a>
+    {% endcall %}
+    <p class="advertencia">{{ advertencia }}</p>
+  </div>
   <p id="previsao"></p>
   <a class="botao secundario" href="{{ url_for('paginaCiclo') }}">Ver o ciclo atual</a>
-</section>
-
-<section class="cartao">
-  <h2>Especialistas</h2>
-  <button type="button" id="botao-especialistas" class="secundario">Ver recomendação de especialistas</button>
-  <p id="estado-especialistas" class="estado" role="status" aria-live="polite"></p>
-  <div id="recomendacoes"></div>
-
-  <form id="form-regiao" hidden>
-    <p>Para sugerir profissionais perto de si, pode indicar a sua região. É opcional.</p>
-    <label>Região
-      <select id="regiao" required>
-        <option value="">Escolha…</option>
-        {% for regiao in regioes %}<option>{{ regiao }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="opcao">
-      <input id="consentimento" type="checkbox" required>
-      Autorizo que a minha região seja guardada neste computador para este fim.
-    </label>
-    <div class="linha">
-      <button type="submit">Autorizar e procurar</button>
-      <button type="button" id="botao-recusar" class="secundario">Agora não</button>
-    </div>
-  </form>
-  <button type="button" id="botao-revogar" class="secundario" hidden>Apagar a minha região</button>
 </section>
 {% endif %}
 {% endblock %}

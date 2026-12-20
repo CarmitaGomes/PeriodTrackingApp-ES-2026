@@ -1,8 +1,8 @@
-// Registo diário: formulário tátil, diálogo por voz, pausa e recomendações.
+// Registo diário: formulário tátil, diálogo por voz e pausa.
 
 import { cliente, mostrarEstado } from "./comum.js";
+import { ESCALA, interpretarAcaoFinal, interpretarIntensidade } from "./interpretar_registo.js";
 
-const ESCALA = ["Ausente", "Ligeiro", "Moderado", "Severo"];
 const $ = (id) => document.getElementById(id);
 
 const formulario = $("form-registo");
@@ -11,7 +11,6 @@ let sintomas = [];
 let intensidades = new Map(); // guarda também as respostas da outra fase
 let sessaoAberta = false;
 let alterado = false;
-let motivoAlerta = "";
 
 // --- Comunicação: os pedidos da sessão seguem em fila, pela ordem das ações ---
 
@@ -125,7 +124,7 @@ $("data").addEventListener("change", () => {
     preencher(await abrir(nova));
     $("resultado").hidden = true;
     mostrarEstado($("estado"), "");
-    guiarPorVoz();
+    iniciarVoz();
   }).catch((erro) => {
     $("data").value = dataAtual;
     falhou(erro);
@@ -170,6 +169,9 @@ formulario.addEventListener("submit", (evento) => {
     mostrarEstado($("estado-voz"), "");
     atualizarBotoesVoz();
     $("resultado").scrollIntoView();
+    cliente.sintetizarPerguntaTTS(
+      resultado.alerta ? "Registo guardado. Há um alerta de sintomas no ecrã." : "Registo guardado.",
+    );
   })
     .catch(falhou)
     .finally(() => ($("botao-guardar").disabled = false));
@@ -180,11 +182,7 @@ const formatarData = (iso) => iso.split("-").reverse().join("/");
 function mostrarResultado({ alerta, previsao }) {
   $("resultado").hidden = false;
   $("alerta").hidden = !alerta;
-  motivoAlerta = alerta ? alerta.motivo : "";
-  if (alerta) {
-    $("alerta").textContent = `${alerta.motivo} ${alerta.advertenciaClinica}`;
-    pedirRecomendacoes();
-  }
+  $("alerta").querySelector(".texto").textContent = alerta ? alerta.motivo : "";
   $("previsao").textContent = previsao.proximaMenstruacao
     ? `Próxima menstruação estimada: ${formatarData(previsao.proximaMenstruacao)}. ` +
       `Janela fértil: ${formatarData(previsao.inicioJanelaFertil)} a ${formatarData(previsao.fimJanelaFertil)}.`
@@ -220,14 +218,6 @@ async function retomar() {
 
 // --- Voz ---
 
-const PADROES = [/\bausente|\bnenhum/, /\bligeir/, /\bmoderad/, /\bsever/];
-
-function interpretarIntensidade(texto) {
-  const simples = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const encontradas = ESCALA.filter((_, i) => PADROES[i].test(simples));
-  return encontradas.length === 1 ? encontradas[0] : null; // ambíguo: repetir
-}
-
 const MS_VALOR_VISIVEL = 800; // mostra a opção reconhecida antes de avançar
 
 let dialogo = 0; // muda a cada interrupção, para o diálogo anterior saber que parou
@@ -241,7 +231,8 @@ const porResponder = () => sintomas.filter(({ codigo }) => !intensidades.has(cod
 function atualizarBotoesVoz() {
   const disponivel = cliente.vozAtiva && cliente.suportaSTT && !microfoneFalhou && !emDialogo;
   $("botao-ditar").hidden = !disponivel;
-  $("botao-guiado").hidden = !disponivel || porResponder().length === 0;
+  $("botao-guiado").hidden = !disponivel;
+  $("botao-guiado").textContent = porResponder().length ? "Responder por voz" : "Alterar ou guardar por voz";
 }
 
 function cancelarDialogo() {
@@ -275,13 +266,14 @@ async function dialogar(conduzir, sobreSintomas = false) {
   mostrarEstado($("estado-voz"), mensagem ?? "");
 }
 
-async function ouvirIntensidade(pergunta, ativo) {
+// Faz a pergunta até duas vezes; devolve null se a resposta não for percebida.
+async function perguntar(pergunta, interpretar, ativo) {
   for (let tentativa = 0; tentativa < 2 && ativo(); tentativa += 1) {
     mostrarEstado($("estado-voz"), tentativa ? `Não percebi. ${pergunta}` : pergunta);
     await cliente.sintetizarPerguntaTTS(pergunta);
     if (!ativo()) return null;
     try {
-      const valor = interpretarIntensidade(await cliente.capturarRespostaSTT());
+      const valor = interpretar(await cliente.capturarRespostaSTT());
       if (valor) return valor;
     } catch (erro) {
       if (erro.definitivo) throw erro;
@@ -290,40 +282,87 @@ async function ouvirIntensidade(pergunta, ativo) {
   return null;
 }
 
-// Percorre os sintomas ainda sem resposta, um a um.
+// Pergunta a intensidade de um sintoma e regista-a; null se não foi percebida.
+async function ouvirSintoma({ codigo, designacao }, ativo) {
+  const grupo = document.querySelector(`[data-codigo="${CSS.escape(codigo)}"]`);
+  grupo.classList.add("atual");
+  grupo.scrollIntoView({ block: "center", behavior: "smooth" });
+  const valor = await perguntar(
+    `${designacao}: ausente, ligeiro, moderado ou severo?`,
+    interpretarIntensidade,
+    ativo,
+  );
+  if (!ativo()) return null;
+  if (valor) {
+    grupo.querySelector(`[value="${valor}"]`).checked = true;
+    grupo.classList.add("por-voz");
+    responder(codigo, valor);
+    await new Promise((resolver) => setTimeout(resolver, MS_VALOR_VISIVEL));
+    if (!ativo()) return null;
+  }
+  grupo.classList.remove("atual");
+  return valor;
+}
+
+// Última pergunta, repetida até guardar, parar ou deixar de perceber as respostas.
+async function concluirPorVoz(ativo) {
+  while (ativo()) {
+    const emFalta = porResponder().map(({ designacao }) => designacao);
+    const aviso = emFalta.length ? `Sem resposta: ${emFalta.join(", ")}. ` : "";
+    const decisao = await perguntar(
+      `${aviso}Quer alterar algum sintoma ou guardar o registo?`,
+      (resposta) => interpretarAcaoFinal(resposta, sintomas),
+      ativo,
+    );
+    if (!ativo()) return null;
+    if (decisao?.acao === "guardar") {
+      formulario.requestSubmit(); // termina este diálogo
+      return null;
+    }
+    if (decisao?.acao !== "alterar") break;
+
+    let sintoma = sintomas.find(({ codigo }) => codigo === decisao.codigo);
+    if (!sintoma) {
+      const escolha = await perguntar(
+        "Que sintoma quer alterar?",
+        (resposta) => {
+          const { codigo } = interpretarAcaoFinal(resposta, sintomas) ?? {};
+          return sintomas.find((s) => s.codigo === codigo);
+        },
+        ativo,
+      );
+      if (!ativo()) return null;
+      sintoma = escolha;
+    }
+    if (sintoma) await ouvirSintoma(sintoma, ativo);
+  }
+  return "Reveja as respostas e escolha Registar.";
+}
+
+// Percorre os sintomas ainda sem resposta, um a um, e termina sem exigir toque.
 function guiarPorVoz() {
   if (!cliente.vozAtiva) return;
   if (!cliente.suportaSTT) {
     mostrarEstado($("estado-voz"), "Este navegador não reconhece voz. Responda por toque ou teclado.");
     return;
   }
-  if (microfoneFalhou || porResponder().length === 0) {
+  if (microfoneFalhou) {
     cancelarDialogo();
     return;
   }
   dialogar(async (ativo) => {
-    for (const { codigo, designacao } of porResponder()) {
-      const grupo = document.querySelector(`[data-codigo="${CSS.escape(codigo)}"]`);
-      grupo.classList.add("atual");
-      grupo.scrollIntoView({ block: "center", behavior: "smooth" });
-      const valor = await ouvirIntensidade(
-        `${designacao}: ausente, ligeiro, moderado ou severo?`,
-        ativo,
-      );
+    for (const sintoma of porResponder()) {
+      await ouvirSintoma(sintoma, ativo);
       if (!ativo()) return null;
-      if (valor) {
-        grupo.querySelector(`[value="${valor}"]`).checked = true;
-        grupo.classList.add("por-voz");
-        responder(codigo, valor);
-        await new Promise((resolver) => setTimeout(resolver, MS_VALOR_VISIVEL));
-        if (!ativo()) return null;
-      }
-      grupo.classList.remove("atual");
     }
-    return porResponder().length
-      ? "Nem todas as respostas foram percebidas. Complete por toque e escolha Registar."
-      : "Respostas prontas. Reveja e escolha Registar.";
+    return concluirPorVoz(ativo);
   }, true);
+}
+
+// Ao abrir um dia já completo não se pergunta nada: fica o botão para o fazer.
+function iniciarVoz() {
+  if (porResponder().length) guiarPorVoz();
+  else atualizarBotoesVoz();
 }
 
 $("botao-guiado").addEventListener("click", guiarPorVoz);
@@ -355,66 +394,7 @@ for (const id of ["notas", "medicacao"]) {
   });
 }
 
-// --- Especialistas: a região só é pedida aqui, após alerta ou pedido (R10) ---
-
-async function pedirRecomendacoes() {
-  try {
-    const dados = await cliente.enviarPedidoHTTP("/api/recomendacoes", { motivo: motivoAlerta });
-    $("recomendacoes").replaceChildren(
-      ...dados.recomendacoes.map(({ tipoRecomendacao, profissional, advertenciaClinica }) => {
-        const item = document.createElement("div");
-        item.className = "alerta cartao";
-        const titulo = document.createElement("strong");
-        titulo.textContent = profissional ? profissional.nome : tipoRecomendacao;
-        const detalhe = document.createElement("p");
-        detalhe.textContent = profissional
-          ? `${profissional.especialidade}, ${profissional.clinica} (${profissional.regiao}). Contacto: ${profissional.contacto}`
-          : "Fale com o seu médico ou centro de saúde.";
-        const aviso = document.createElement("p");
-        aviso.className = "ajuda";
-        aviso.textContent = advertenciaClinica;
-        item.append(titulo, detalhe, aviso);
-        return item;
-      }),
-    );
-    $("form-regiao").hidden = !dados.necessitaRegiao;
-    $("botao-revogar").hidden = dados.necessitaRegiao;
-    mostrarEstado($("estado-especialistas"), "");
-  } catch (erro) {
-    mostrarEstado($("estado-especialistas"), erro.message, true);
-  }
-}
-
-$("botao-especialistas").addEventListener("click", pedirRecomendacoes);
-$("botao-recusar").addEventListener("click", () => ($("form-regiao").hidden = true));
-
-$("form-regiao").addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  try {
-    await cliente.enviarPedidoHTTP(
-      "/api/perfil/regiao",
-      { regiao: $("regiao").value, consentimento: $("consentimento").checked },
-      { method: "PUT" },
-    );
-    await pedirRecomendacoes();
-  } catch (erro) {
-    mostrarEstado($("estado-especialistas"), erro.message, true);
-  }
-});
-
-$("botao-revogar").addEventListener("click", async () => {
-  try {
-    await cliente.enviarPedidoHTTP("/api/perfil/regiao", {}, { method: "DELETE" });
-    $("form-regiao").reset();
-    $("recomendacoes").replaceChildren();
-    $("botao-revogar").hidden = true;
-    mostrarEstado($("estado-especialistas"), "A sua região foi apagada.");
-  } catch (erro) {
-    mostrarEstado($("estado-especialistas"), erro.message, true);
-  }
-});
-
 emFila(async () => {
   preencher(await abrir(dataAtual));
-  guiarPorVoz();
+  iniciarVoz();
 }).catch(falhou);

@@ -43,6 +43,24 @@ Se a porta 5000 estiver ocupada, escolha outra: `python main.py --porta 5050`.
 A base de dados `dados_locais.sqlite` é criada no primeiro arranque. Para recomeçar
 do zero, termine a aplicação e apague esse ficheiro: todos os registos são perdidos.
 
+### Usar outra base de dados
+
+A opção `--db` escolhe o ficheiro, que é criado se não existir (a pasta tem de existir):
+
+```bash
+python main.py --db outra.sqlite
+```
+
+Para experimentar a aplicação com cerca de 3 meses de registos fictícios, incluindo
+um ciclo que aciona os alertas:
+
+```bash
+python scripts/seed_demo.py --db demo.sqlite
+python main.py --db demo.sqlite
+```
+
+O script recusa ficheiros que já tenham dados.
+
 ## Testes
 
 ```bash
@@ -57,6 +75,7 @@ pytest --cov=dominio --cov=controlo --cov=dados --cov-report=term-missing
   fornecedor para o transcrever. Para evitar isso, use o registo por toque.
 - As notas livres entram no relatório PDF tal como foram escritas.
 - A base de dados não está cifrada.
-- Os profissionais de saúde apresentados são fictícios e os limiares de alerta são
+- Os profissionais de saúde apresentados são fictícios e as regras de alerta são
   de demonstração.
+- Os lembretes só aparecem com a aplicação aberta numa página do navegador.
 - A triagem não substitui o diagnóstico médico presencial.

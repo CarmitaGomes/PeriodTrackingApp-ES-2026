@@ -5,7 +5,6 @@ from __future__ import annotations
 import mimetypes
 from calendar import Calendar
 from collections.abc import Callable
-from dataclasses import asdict
 from datetime import date, time, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any
 from flask import (
     Flask,
     Response,
+    abort,
     jsonify,
     redirect,
     render_template,
@@ -37,6 +37,7 @@ from controlo.ctrl_perfil_sintomas import (
 )
 from dominio.entidades import (
     ADVERTENCIA_CLINICA,
+    FREQUENCIAS_LEMBRETE,
     PERIODOS_RELATORIO,
     Lembrete,
     TipoLembrete,
@@ -98,6 +99,20 @@ def _lerRegisto(payload: dict) -> dict:
     }
 
 
+def _lerLembrete(payload: dict) -> Lembrete:
+    """Valida os campos comuns à criação e à edição de um lembrete."""
+    mensagem = _campo(payload, "mensagem", str).strip()
+    if not mensagem:
+        raise ValueError("A mensagem do lembrete é obrigatória.")
+    return Lembrete(
+        _campo(payload, "tipo", str),
+        time.fromisoformat(_campo(payload, "horario", str)),
+        _campo(payload, "frequencia", str),
+        mensagem,
+        _campo(payload, "ativo", bool, True),
+    )
+
+
 class InterfaceVisualVocalWeb:
     SEGUNDOS_PAUSA = 300
 
@@ -129,7 +144,6 @@ class InterfaceVisualVocalWeb:
             "registo.html",
             data=dataAlvo.isoformat(),
             hoje=self._hoje().isoformat(),
-            regioes=REGIOES,
         )
 
     def receberSubmissaoJSON(self, payload: dict) -> dict:
@@ -156,11 +170,14 @@ class InterfaceVisualVocalWeb:
             **contexto,
         )
 
-    def _renderizarCiclo(self) -> str:
+    def _renderizarCiclo(self, semAlerta: bool) -> str:
         hoje = self._hoje()
+        alerta = self._sintomas.obterAlertaAtivo()
         return self._renderizar(
             "ciclo.html",
             hoje=hoje,
+            alerta=alerta,
+            avisarSemAlerta=semAlerta and alerta is None,
             anel=descreverAnel(
                 self._previsoes.obterHistorico(), self._previsoes.obterPrevisao(), hoje
             ),
@@ -209,8 +226,10 @@ class InterfaceVisualVocalWeb:
             mesAnterior=(primeiro - timedelta(days=1)).isoformat()[:7],
             mesSeguinte=(primeiro + timedelta(days=31)).isoformat()[:7],
             previsao=previsao,
-            lembretes=self._lembretes.obterLembretesAtivos(),
+            lembretes=self._lembretes.obterLembretes(),
+            aproximacao=self._lembretes.obterLembreteAproximacao(),
             tiposLembrete=[str(t) for t in TipoLembrete],
+            frequencias=FREQUENCIAS_LEMBRETE,
             hojeIso=hoje.isoformat(),
         )
 
@@ -294,7 +313,21 @@ class InterfaceVisualVocalWeb:
         def paginaCiclo():
             if self._perfil.obterPerfil() is None:
                 return redirect(url_for("paginaRegisto"))
-            return self._renderizarCiclo()
+            return self._renderizarCiclo(request.args.get("aviso") == "sem-alerta")
+
+        @app.get("/recomendacao")
+        def paginaRecomendacao():
+            """Só acessível com um alerta de triagem ativo (R8.1 -> R10)."""
+            if self._perfil.obterPerfil() is None:
+                return redirect(url_for("paginaRegisto"))
+            alerta = self._sintomas.obterAlertaAtivo()
+            if alerta is None:
+                return redirect(url_for("paginaCiclo", aviso="sem-alerta"))
+            return self._renderizar(
+                "recomendacao.html",
+                recomendacoes=self._recomendacoes.obterRecomendacoes(alerta.motivo),
+                regioes=REGIOES,
+            )
 
         @app.get("/registo")
         def paginaRegisto():
@@ -380,36 +413,36 @@ class InterfaceVisualVocalWeb:
         def submeterRegisto():
             return jsonify(self.receberSubmissaoJSON(_lerPayload()))
 
-        @app.post("/api/recomendacoes")
-        def obterRecomendacoes():
-            motivo = _campo(_lerPayload(), "motivo", str, "").strip()
-            recomendacoes = self._recomendacoes.obterRecomendacoes(
-                motivo or "Pedido da utilizadora"
-            )
+        @app.get("/api/lembretes/hoje")
+        def lembretesDeHoje():
             return jsonify(
-                advertenciaClinica=ADVERTENCIA_CLINICA,
-                necessitaRegiao=self._recomendacoes.necessitaRegiao(),
-                recomendacoes=[
-                    {**asdict(r), "data": r.data.isoformat()} for r in recomendacoes
-                ],
+                lembretes=[
+                    {
+                        "id": m.id,  # null no aviso calculado de aproximação do ciclo
+                        "tipo": m.tipo,
+                        "horario": f"{m.horario:%H:%M}",
+                        "mensagem": m.mensagem,
+                    }
+                    for m in self._lembretes.obterLembretesDoDia()
+                ]
             )
 
         @app.post("/api/lembretes")
         def criarLembrete():
             payload = _lerPayload()
-            mensagem = _campo(payload, "mensagem", str).strip()
-            if not mensagem:
-                raise ValueError("A mensagem do lembrete é obrigatória.")
             self._lembretes.adicionarLembrete(
-                _paraData(_campo(payload, "data", str)),
-                Lembrete(
-                    _campo(payload, "tipo", str),
-                    time.fromisoformat(_campo(payload, "horario", str)),
-                    _campo(payload, "frequencia", str),
-                    mensagem,
-                ),
+                _paraData(_campo(payload, "data", str)), _lerLembrete(payload)
             )
             return jsonify(sucesso=True), 201
+
+        @app.put("/api/lembretes/<int:idLembrete>")
+        def editarLembrete(idLembrete: int):
+            lembrete = _lerLembrete(_lerPayload())
+            try:
+                self._lembretes.editarLembrete(idLembrete, lembrete)
+            except LookupError as erro:
+                abort(404, description=str(erro))
+            return jsonify(sucesso=True)
 
         @app.get("/api/relatorio")
         def descarregarRelatorio():

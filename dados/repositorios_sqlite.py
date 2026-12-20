@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from calendar import monthrange
 from collections.abc import Callable
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 from uuid import UUID
 
@@ -47,6 +47,14 @@ def _paraSintoma(linha: sqlite3.Row) -> SintomaBase:
     )
 
 
+def _deInstante(instante: Optional[datetime]) -> Optional[str]:
+    return instante.isoformat() if instante else None
+
+
+def _paraInstante(texto: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(texto) if texto else None
+
+
 class RepositorioRegistosSQLite(IRepositorioRegistos):
     """Um registo por dia. `hoje` é injetável para tornar os testes determinísticos."""
 
@@ -80,11 +88,13 @@ class RepositorioRegistosSQLite(IRepositorioRegistos):
                     )
                     con.executemany(
                         "INSERT INTO lembrete "
-                        "(data_nota, tipo, horario, frequencia, mensagem, ativo) "
-                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        "(id, data_nota, tipo, horario, frequencia, mensagem, ativo, "
+                        "criado_em, editado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         [
-                            (dia, m.tipo, m.horario.isoformat(), m.frequencia,
-                             m.mensagem, m.ativo)
+                            # os já existentes mantêm o id e as datas
+                            (m.id, dia, m.tipo, m.horario.isoformat(), m.frequencia,
+                             m.mensagem, m.ativo, _deInstante(m.criadoEm),
+                             _deInstante(m.editadoEm))
                             for m in registo.nota.lembretes
                         ],
                     )
@@ -126,6 +136,24 @@ class RepositorioRegistosSQLite(IRepositorioRegistos):
         with self._contexto.transacao() as con:
             cursor = con.execute(
                 "DELETE FROM registo_diario WHERE data = ?", (data.isoformat(),)
+            )
+            return cursor.rowcount > 0
+
+    def atualizarLembrete(self, lembrete: Lembrete) -> bool:
+        """`criado_em` fica deliberadamente fora da atualização."""
+        with self._contexto.transacao() as con:
+            cursor = con.execute(
+                "UPDATE lembrete SET tipo = ?, horario = ?, frequencia = ?, "
+                "mensagem = ?, ativo = ?, editado_em = ? WHERE id = ?",
+                (
+                    lembrete.tipo,
+                    lembrete.horario.isoformat(),
+                    lembrete.frequencia,
+                    lembrete.mensagem,
+                    lembrete.ativo,
+                    _deInstante(lembrete.editadoEm),
+                    lembrete.id,
+                ),
             )
             return cursor.rowcount > 0
 
@@ -173,6 +201,9 @@ class RepositorioRegistosSQLite(IRepositorioRegistos):
                         linha["frequencia"],
                         linha["mensagem"],
                         bool(linha["ativo"]),
+                        linha["id"],
+                        _paraInstante(linha["criado_em"]),
+                        _paraInstante(linha["editado_em"]),
                     )
                 )
         return list(registos.values())

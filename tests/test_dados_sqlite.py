@@ -1,7 +1,7 @@
 """Testes de persistência (CRUD) em SQLite e adaptadores externos."""
 
 import sqlite3
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -128,6 +128,61 @@ def test_eliminar_registo_em_cascata(registos, completo, contexto):
     assert registos.eliminarRegisto(HOJE) is False
     for tabela in ("registo_diario", "registo_sintoma", "nota_clinica", "lembrete"):
         assert contar(contexto, tabela) == 0
+
+
+# --- Lembretes: edição e migração ---
+
+
+def test_atualizar_lembrete_preserva_criado_em_mesmo_que_venha_alterado(registos, completo):
+    criado = datetime(2026, 5, 31, 8, 0)
+    completo.nota.lembretes[0].criadoEm = criado
+    registos.guardarRegisto(completo)
+    guardado = registos.obterRegisto(HOJE).nota.lembretes[0]
+    assert (guardado.criadoEm, guardado.editadoEm) == (criado, None)
+
+    editado = datetime(2026, 6, 2, 10, 30)
+    novo = Lembrete(
+        "Hidratação", time(9, 0), "Semanal", "Água", False,
+        id=guardado.id, criadoEm=datetime(1999, 1, 1), editadoEm=editado,
+    )
+    assert registos.atualizarLembrete(novo) is True
+    lido = registos.obterRegisto(HOJE).nota.lembretes[0]
+    assert lido == novo
+    assert (lido.id, lido.criadoEm, lido.editadoEm) == (guardado.id, criado, editado)
+
+
+def test_atualizar_lembrete_inexistente(registos):
+    lembrete = Lembrete("Hidratação", time(9, 0), "Diária", "Água", id=99)
+    assert registos.atualizarLembrete(lembrete) is False
+
+
+def test_migracao_acrescenta_datas_e_preserva_lembretes(tmp_path):
+    caminho = str(tmp_path / "antiga.sqlite")
+    ContextoBaseDadosLocal(caminho).fechar()
+    con = sqlite3.connect(caminho)
+    con.executescript("""
+        DROP TABLE lembrete;
+        CREATE TABLE lembrete (
+            id INTEGER PRIMARY KEY, data_nota TEXT NOT NULL, tipo TEXT NOT NULL,
+            horario TEXT NOT NULL, frequencia TEXT NOT NULL, mensagem TEXT NOT NULL,
+            ativo INTEGER NOT NULL
+        );
+        INSERT INTO registo_diario VALUES ('2026-05-31', 0);
+        INSERT INTO nota_clinica VALUES ('2026-05-31', '', '');
+        INSERT INTO lembrete VALUES
+            (7, '2026-05-31', 'Hidratação', '14:43:00', 'Diária', 'Beba água', 1);
+    """)
+    con.close()
+
+    for _ in range(2):  # a segunda abertura não pode falhar nem repetir a migração
+        ctx = ContextoBaseDadosLocal(caminho)
+        try:
+            lido = RepositorioRegistosSQLite(ctx).obterRegisto(HOJE).nota.lembretes[0]
+        finally:
+            ctx.fechar()
+        assert lido == Lembrete("Hidratação", time(14, 43), "Diária", "Beba água")
+        # sem data original, assume-se a do registo associado
+        assert (lido.id, lido.criadoEm, lido.editadoEm) == (7, datetime(2026, 5, 31), None)
 
 
 def test_falha_ao_guardar_preserva_registo_anterior(registos, completo):

@@ -11,10 +11,12 @@ from typing import Optional
 
 from dominio.entidades import (
     ADVERTENCIA_CLINICA,
+    CODIGO_FLUXO,
     OBJETIVO_MONITORIZACAO,
     PERIODOS_RELATORIO,
     AlertaTriagem,
     EscalaIntensidade,
+    FaseAplicavel,
     PrevisaoCiclo,
     ProfissionalSaude,
     Recomendacao,
@@ -89,36 +91,82 @@ class MotorPrevisoes:
 
 
 class ServicoTriagem:
+    """Triagem imediata do ciclo atual (R8.1)."""
+
+    DIAS_FLUXO_MAXIMO = 7
+    DIAS_SEVEROS_MAXIMO = 3
+
     def avaliarSintomatologiaCicloAtual(
         self, registosCiclo: list[RegistoDiario], catalogo: list[SintomaBase]
     ) -> Optional[AlertaTriagem]:
-        """Alerta R8.1 se algum sintoma atingir o limiar definido no catálogo."""
-        porCodigo = {s.codigo: s for s in catalogo}
-        # dict em vez de set: elimina repetidos mantendo a ordem
-        menstruais: dict[str, None] = {}
-        intermenstruais: dict[str, None] = {}
-        for registo in registosCiclo:
-            for rs in registo.sintomas:
-                # Um sintoma ausente do catálogo recebido (ex.: desativado)
-                # é avaliado pelo seu próprio limiar, para não perder alertas.
-                base = porCodigo.get(rs.sintoma.codigo, rs.sintoma)
-                if base.atingeLimiar(rs.intensidade):
-                    if registo.emFaseMenstrual:
-                        menstruais[base.designacao] = None
-                    else:
-                        intermenstruais[base.designacao] = None
+        """Alerta se se verificar pelo menos uma destas regras:
 
-        motivos = []
-        if menstruais:
-            motivos.append(f"na fase menstrual: {', '.join(menstruais)}")
-        if intermenstruais:
-            motivos.append(f"fora da fase menstrual: {', '.join(intermenstruais)}")
+        a) o mesmo sintoma menstrual (fluxo ou cólicas) foi Severo em todos os
+           dias de período registados;
+        b) houve fluxo em mais de 7 dias consecutivos;
+        c) o mesmo sintoma base foi Severo em mais de 3 dias, seguidos ou não.
+        """
+        # As designações vêm do catálogo, mas um sintoma que lá não esteja (ex.:
+        # desativado) continua a ser avaliado, para não perder alertas.
+        sintomas = {s.codigo: s for s in catalogo}
+        diasSeveros: Counter[str] = Counter()
+        diasComFluxo: list[date] = []
+        diasPeriodo = 0
+        for registo in registosCiclo:
+            diasPeriodo += registo.emFaseMenstrual
+            for rs in registo.sintomas:
+                codigo = rs.sintoma.codigo
+                sintomas.setdefault(codigo, rs.sintoma)
+                if rs.intensidade is EscalaIntensidade.SEVERO:
+                    diasSeveros[codigo] += 1
+                if (
+                    codigo == CODIGO_FLUXO
+                    and rs.intensidade is not EscalaIntensidade.AUSENTE
+                ):
+                    diasComFluxo.append(registo.data)
+
+        motivos: list[tuple[str, str]] = []
+        for codigo, dias in diasSeveros.items():
+            sintoma = sintomas[codigo]
+            if sintoma.faseAplicavel is FaseAplicavel.MENSTRUAL:
+                if dias == diasPeriodo:
+                    quando = (
+                        "no único dia de período registado"
+                        if dias == 1
+                        else f"em todos os {dias} dias de período registados"
+                    )
+                    motivos.append(
+                        (sintoma.designacao, f"intensidade severa {quando}")
+                    )
+            elif dias > self.DIAS_SEVEROS_MAXIMO:
+                motivos.append(
+                    (sintoma.designacao, f"intensidade severa em {dias} dias do ciclo atual")
+                )
+        seguidos = self._maiorSequencia(diasComFluxo)
+        if seguidos > self.DIAS_FLUXO_MAXIMO:
+            motivos.append(
+                (sintomas[CODIGO_FLUXO].designacao, f"presente durante {seguidos} dias consecutivos")
+            )
+
         if not motivos:
             return None
         return AlertaTriagem(
-            motivo=f"Sintomas fora da norma {'; '.join(motivos)}.",
-            sintomas=list(menstruais | intermenstruais),
+            motivo=" ".join(f"{designacao}: {razao}." for designacao, razao in motivos),
+            # dict em vez de set: elimina repetidos mantendo a ordem
+            sintomas=list(dict.fromkeys(designacao for designacao, _ in motivos)),
         )
+
+    @staticmethod
+    def _maiorSequencia(dias: Iterable[date]) -> int:
+        """Maior número de dias de calendário seguidos."""
+        maior = atual = 0
+        anterior: Optional[date] = None
+        for dia in sorted(set(dias)):
+            seguido = anterior is not None and dia - anterior == timedelta(days=1)
+            atual = atual + 1 if seguido else 1
+            maior = max(maior, atual)
+            anterior = dia
+        return maior
 
     def analisarPadroesTrimestrais(
         self, historico: list[RegistoDiario]

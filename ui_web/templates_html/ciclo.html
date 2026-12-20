@@ -1,5 +1,16 @@
 {% extends "base.html" %}
+{% from "_banner.html" import banner %}
 {% block titulo %}Ciclo{% endblock %}
+
+{% block avisos %}
+{% if alerta %}
+{% call banner('sintomas', 'Alerta sintomas:', alerta.motivo) %}
+<a class="botao escuro" href="{{ url_for('paginaRecomendacao') }}">Recomendação médica</a>
+{% endcall %}
+{% elif avisarSemAlerta %}
+<p class="aviso" role="status">Não há alertas ativos neste momento. A recomendação médica fica disponível quando a triagem dos seus registos gera um alerta.</p>
+{% endif %}
+{% endblock %}
 
 {% block conteudo %}
 <h1>O teu ciclo atual</h1>
