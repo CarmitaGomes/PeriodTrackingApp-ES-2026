@@ -30,8 +30,6 @@ export class ClienteBrowserHTML5 {
     this.suportaTTS = "speechSynthesis" in window;
     this.suportaSTT = Boolean(this.Reconhecimento);
     this.vozAtiva = vozAtiva;
-    // Muda a cada silenciamento, para os diálogos em curso saberem que pararam.
-    this.geracao = 0;
     this.reconhecimento = null;
     this.terminarFala = null;
   }
@@ -85,7 +83,6 @@ export class ClienteBrowserHTML5 {
   // Não altera o formulário.
   silenciarVozImediatamente() {
     this.vozAtiva = false;
-    this.geracao += 1;
     this.interromperVoz();
   }
 

@@ -41,6 +41,7 @@ from dominio.entidades import (
     Lembrete,
     TipoLembrete,
 )
+from ui_web.anel_ciclo import descreverAnel
 
 # O registo do Windows pode associar .js a text/plain, o que bloquearia os módulos.
 mimetypes.add_type("text/javascript", ".js")
@@ -70,6 +71,10 @@ def _paraData(texto: str) -> date:
         return date.fromisoformat(texto)
     except ValueError:
         raise ValueError("Data inválida: use o formato AAAA-MM-DD.") from None
+
+
+def _porExtenso(dia: date) -> str:
+    return f"{dia.day} de {MESES[dia.month - 1].lower()}"
 
 
 def _lerPayload() -> dict:
@@ -151,6 +156,16 @@ class InterfaceVisualVocalWeb:
             **contexto,
         )
 
+    def _renderizarCiclo(self) -> str:
+        hoje = self._hoje()
+        return self._renderizar(
+            "ciclo.html",
+            hoje=hoje,
+            anel=descreverAnel(
+                self._previsoes.obterHistorico(), self._previsoes.obterPrevisao(), hoje
+            ),
+        )
+
     def _renderizarCalendario(self, mes: str | None) -> str:
         hoje = self._hoje()
         primeiro = _paraData(f"{mes}-01") if mes else hoje.replace(day=1)
@@ -224,6 +239,7 @@ class InterfaceVisualVocalWeb:
             # impede que sites externos cheguem aos dados por DNS rebinding
             TRUSTED_HOSTS=["localhost", "127.0.0.1"],
         )
+        app.add_template_filter(_porExtenso, "porExtenso")
         self._registarErros(app)
         self._registarPaginas(app)
         self._registarAPI(app)
@@ -272,7 +288,13 @@ class InterfaceVisualVocalWeb:
     def _registarPaginas(self, app: Flask) -> None:
         @app.get("/")
         def inicio():
-            return redirect(url_for("paginaRegisto"))
+            return redirect(url_for("paginaCiclo"))
+
+        @app.get("/ciclo")
+        def paginaCiclo():
+            if self._perfil.obterPerfil() is None:
+                return redirect(url_for("paginaRegisto"))
+            return self._renderizarCiclo()
 
         @app.get("/registo")
         def paginaRegisto():

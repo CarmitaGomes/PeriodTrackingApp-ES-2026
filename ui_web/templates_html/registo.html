@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titulo %}{{ 'Registo diário' if perfil else 'Criar conta' }}{% endblock %}
+{% block titulo %}{{ 'Sintomas' if perfil else 'Criar conta' }}{% endblock %}
 
 {# Material Symbols: calendar_today #}
 {% macro iconeCalendario() %}
@@ -47,28 +47,18 @@
   </p>
 </form>
 {% else %}
-<h1>Registo diário</h1>
+<h1>Sintomas</h1>
+<p class="ajuda nota-topo">
+  Pode sempre responder por toque ou teclado. Ao usar o microfone, alguns
+  navegadores enviam o áudio ao respetivo fornecedor para o transcrever.
+</p>
 
 <form id="form-registo" data-data="{{ data }}">
-  <section class="cartao linha">
-    <label>Data
-      <input id="data" type="date" value="{{ data }}" max="{{ hoje }}" required>
-    </label>
-    <label class="opcao">
-      <input id="fase" type="checkbox"> Estou com a menstruação neste dia
-    </label>
-  </section>
-
   <section class="cartao">
-    <h2>Sintomas</h2>
-    <div class="linha">
-      <button type="button" id="botao-guiado" class="secundario">Responder por voz</button>
+    <div class="cabecalho-registo">
+      <label class="opcao"><input id="fase" type="checkbox"> Período ativo</label>
+      <input id="data" type="date" aria-label="Data do registo" value="{{ data }}" max="{{ hoje }}" required>
     </div>
-    <p class="ajuda">
-      Pode sempre responder por toque ou teclado. Ao usar o microfone, alguns
-      navegadores enviam o áudio ao respetivo fornecedor para o transcrever.
-    </p>
-    <p id="estado-voz" class="estado" role="status" aria-live="polite"></p>
     <div id="sintomas"></div>
   </section>
 
@@ -83,17 +73,24 @@
       identificativos. As notas são incluídas no relatório PDF tal como as escrever.
     </p>
     <textarea id="notas" rows="4" maxlength="5000" aria-describedby="aviso-privacidade"></textarea>
-    <button type="button" id="botao-ditar" class="secundario">Ditar notas</button>
+    <button type="button" id="botao-ditar" class="secundario" hidden>Ditar notas</button>
   </section>
 
-  <button type="submit" id="botao-guardar" disabled>Guardar registo</button>
-  <p id="estado" class="estado" role="status" aria-live="polite"></p>
+  <div class="barra-registar">
+    <div class="mensagens">
+      <p id="estado-voz" class="estado" role="status" aria-live="polite"></p>
+      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+      <button type="button" id="botao-guiado" class="secundario" hidden>Responder por voz</button>
+    </div>
+    <button type="submit" id="botao-guardar" disabled>Registar</button>
+  </div>
 </form>
 
 <section id="resultado" class="cartao" hidden>
   <h2>Resultado</h2>
   <div id="alerta" class="alerta" role="alert" hidden></div>
   <p id="previsao"></p>
+  <a class="botao secundario" href="{{ url_for('paginaCiclo') }}">Ver o ciclo atual</a>
 </section>
 
 <section class="cartao">

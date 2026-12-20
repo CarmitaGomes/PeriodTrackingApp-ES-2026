@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Ciclo{% endblock %}
+
+{% block conteudo %}
+<h1>O teu ciclo atual</h1>
+
+<div class="anel">
+  <svg viewBox="0 0 {{ anel.lado }} {{ anel.lado }}" role="img" aria-labelledby="anel-descricao">
+    <title id="anel-descricao">
+      {%- if anel.marcador -%}
+      Dia {{ anel.marcador.dia }} do ciclo, com duração estimada de {{ anel.duracao }} dias.
+      {%- for arco in anel.fluxo|reverse %} Dia {{ arco.dia }}: período{{ ', fluxo ' ~ arco.intensidade|lower if arco.intensidade }}.{% endfor %}
+      {%- if anel.fertil %} Janela fértil estimada de {{ anel.fertil.inicio|porExtenso }} a {{ anel.fertil.fim|porExtenso }}.{% endif %}
+      {%- else -%}
+      Ainda sem registos de menstruação.
+      {%- endif -%}
+    </title>
+    <path class="arco base" d="{{ anel.base }}"/>
+    {% if anel.fertil %}<path class="arco fertil" d="{{ anel.fertil.d }}"/>{% endif %}
+    {% for arco in anel.fluxo %}
+    <path class="arco fluxo {{ arco.classe }}" data-dia="{{ arco.dia }}" d="{{ arco.d }}"/>
+    {% endfor %}
+    {% for ponto in anel.pontos %}
+    <circle class="ponto {{ ponto.tipo }}" data-dia="{{ ponto.dia }}" cx="{{ ponto.x }}" cy="{{ ponto.y }}" r="{{ 1.8 if ponto.tipo == 'vazio' else 3.4 }}"/>
+    {% endfor %}
+    {# Material Symbols: water_drop #}
+    <path class="gota" transform="translate({{ anel.gota[0] - 17 }} {{ anel.gota[1] - 17 }}) scale(1.42)" d="M12 2c-5.33 4.55-8 8.48-8 11.8 0 4.98 3.8 8.2 8 8.2s8-3.22 8-8.2c0-3.32-2.67-7.25-8-11.8z"/>
+    {% if anel.marcador %}
+    <g class="marcador" transform="translate({{ anel.marcador.x }} {{ anel.marcador.y }})">
+      <circle r="23"/>
+      <text y="-5">Dia</text>
+      <text class="numero" y="12">{{ anel.marcador.dia }}</text>
+    </g>
+    {% endif %}
+  </svg>
+  <div class="anel-texto">
+    <p class="{{ 'hoje-menor' if anel.proxima }}"><strong>Hoje</strong>, {{ hoje|porExtenso }}</p>
+    {% if anel.proxima %}
+    <p class="proxima">{{ 'Menstruação prevista para' if anel.atrasada else 'Próxima menstruação' }}<br>{{ anel.proxima|porExtenso }}</p>
+    {% endif %}
+  </div>
+</div>
+
+<a class="botao" href="{{ url_for('paginaRegisto') }}">Registar sintoma</a>
+{% if anel.proxima %}
+<p class="ajuda centrado">As datas são estimativas e não devem ser usadas como método contracetivo.</p>
+{% endif %}
+{% endblock %}

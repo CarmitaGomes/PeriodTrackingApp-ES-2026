@@ -181,7 +181,7 @@ formulario.addEventListener("submit", async (evento) => {
       .enviarPedidoHTTP("/api/perfil/voz", { ativa: true }, { method: "PUT" })
       .catch(() => {});
   }
-  location.reload();
+  location.assign("/ciclo");
 });
 
 vozAtiva.value = String(cliente.vozAtiva);

@@ -170,7 +170,20 @@ def test_mudar_de_fase_filtra_sintomas(ctrl):
         "CORRIMENTO", "ENERGIA", "DIGESTAO", "HUMOR",
     ]
     dados = ctrl.atualizarRascunho({}, "", emFaseMenstrual=True)
-    assert [s["codigo"] for s in dados["sintomas"]] == ["FLUXO", "COLICAS"]
+    # em período, os sintomas base continuam disponíveis, depois de fluxo e cólicas
+    assert [s["codigo"] for s in dados["sintomas"]] == [
+        "FLUXO", "COLICAS", "CORRIMENTO", "ENERGIA", "DIGESTAO", "HUMOR",
+    ]
+    dados = ctrl.atualizarRascunho({}, "", emFaseMenstrual=False)
+    assert "FLUXO" not in [s["codigo"] for s in dados["sintomas"]]
+
+
+def test_sintomas_base_aceites_durante_o_periodo(ctrl):
+    registar(ctrl, HOJE, {"FLUXO": "Ligeiro", "HUMOR": "Moderado"}, emFaseMenstrual=True)
+    sintomas = ctrl.obterDadosParaData(HOJE)["sintomas"]
+    assert {s["codigo"]: s["intensidade"] for s in sintomas if s["intensidade"]} == {
+        "FLUXO": "Ligeiro", "HUMOR": "Moderado",
+    }
 
 
 def test_cu02_persiste_tria_e_recalcula(app, ctrl):
@@ -190,7 +203,7 @@ def test_cu02_persiste_tria_e_recalcula(app, ctrl):
 
     dados = ctrl.obterDadosParaData(HOJE)
     assert dados["emFaseMenstrual"] is True
-    assert {s["codigo"]: s["intensidade"] for s in dados["sintomas"]} == {
+    assert {s["codigo"]: s["intensidade"] for s in dados["sintomas"] if s["intensidade"]} == {
         "FLUXO": "Moderado", "COLICAS": "Severo",
     }
     assert (dados["notas"], dados["medicacao"]) == ("Dor forte", "Ibuprofeno")

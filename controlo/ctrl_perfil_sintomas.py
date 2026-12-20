@@ -279,17 +279,19 @@ class ControladorSintomas:
     def _sintomasDisponiveis(self, faseMenstrual: bool) -> dict[str, SintomaBase]:
         """Sintomas ativos da fase (R4.4).
 
+        Fluxo e cólicas só se aplicam ao período; os sintomas base aplicam-se
+        sempre e, durante o período, surgem depois daqueles.
+
         Inclui os já presentes no rascunho mesmo que entretanto desativados,
         para ser possível editar registos antigos sem os perder.
         """
-        fase = (
-            FaseAplicavel.MENSTRUAL if faseMenstrual else FaseAplicavel.INTERMENSTRUAL
-        )
         disponiveis = {
-            s.codigo: s for s in self._catalogos.obterSintomasAtivos(faseMenstrual)
+            s.codigo: s
+            for fase in ((True, False) if faseMenstrual else (False,))
+            for s in self._catalogos.obterSintomasAtivos(fase)
         }
         for rs in self._rascunhoAtual.sintomas:
-            if rs.sintoma.faseAplicavel is fase:
+            if faseMenstrual or rs.sintoma.faseAplicavel is FaseAplicavel.INTERMENSTRUAL:
                 disponiveis.setdefault(rs.sintoma.codigo, rs.sintoma)
         return disponiveis
 

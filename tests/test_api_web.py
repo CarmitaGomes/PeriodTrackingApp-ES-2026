@@ -1,5 +1,6 @@
 """Testes de sistema sobre a API Flask: válidos, negativos, R11 e PDF real."""
 
+import re
 import time as relogio
 from datetime import date, timedelta
 
@@ -45,11 +46,11 @@ def submeter(web, **campos):
 
 
 def test_primeiro_arranque_pede_perfil_mas_nunca_a_regiao(semPerfil):
-    assert semPerfil.get("/").location == "/registo"
+    assert semPerfil.get("/").location == "/ciclo"
     html = semPerfil.get("/registo").text
     assert 'id="form-perfil"' in html
     assert "região" not in html.lower()
-    for pagina in ("/calendario", "/relatorio"):
+    for pagina in ("/ciclo", "/calendario", "/relatorio"):
         assert semPerfil.get(pagina).location == "/registo"
 
 
@@ -69,9 +70,12 @@ def test_criar_conta_tem_campos_etiquetados_e_voz_disponivel(semPerfil):
 
 
 def test_paginas_nao_dependem_de_recursos_externos(semPerfil):
-    html = semPerfil.get("/registo").text
-    assert "<svg" in html
-    assert "http://" not in html and "https://" not in html
+    paginas = [semPerfil.get("/registo").text]
+    assert semPerfil.post("/api/perfil", json=PERFIL).status_code == 201
+    paginas += [semPerfil.get(p).text for p in ("/ciclo", "/registo", "/calendario")]
+    for html in paginas:
+        assert "<svg" in html
+        assert "http://" not in html and "https://" not in html
 
 
 def test_preferencia_de_voz_enviada_apos_criar_perfil(semPerfil):
@@ -83,7 +87,7 @@ def test_preferencia_de_voz_enviada_apos_criar_perfil(semPerfil):
     assert "Modo de voz ativo" in html
 
 
-@pytest.mark.parametrize("pagina", ["/registo", "/calendario", "/relatorio", "/admin"])
+@pytest.mark.parametrize("pagina", ["/ciclo", "/registo", "/calendario", "/relatorio", "/admin"])
 def test_paginas_tem_botao_de_silenciar_e_advertencia(web, pagina):
     resposta = web.get(pagina)
     assert resposta.status_code == 200
@@ -136,6 +140,79 @@ def test_ficheiros_js_servidos_com_tipo_correto(web):
 
 def test_pedidos_com_host_externo_rejeitados(web):
     assert web.get("/registo", headers={"Host": "exemplo.com"}).status_code == 400
+
+
+# --- Anel do ciclo ---
+
+
+def registar_dia(web, diasAtras, **campos):
+    data = (HOJE - timedelta(days=diasAtras)).isoformat()
+    assert submeter(web, data=data, **campos).status_code == 200
+
+
+def elementos(html, classe):
+    """Atributos dos elementos SVG com a classe indicada, por dia do ciclo."""
+    padrao = rf'class="{classe} ?([a-z]*)" data-dia="(\d+)"'
+    return {(int(dia), tipo) for tipo, dia in re.findall(padrao, html)}
+
+
+def test_anel_sem_historico(web):
+    html = web.get("/ciclo").text
+    assert 'class="arco base"' in html
+    assert 'class="marcador"' not in html
+    assert "Próxima menstruação" not in html
+    assert "31 de maio" in html
+    assert elementos(html, "arco fluxo") == set()
+    assert elementos(html, "ponto") == {(d, "vazio") for d in range(1, 29)}
+
+
+def test_anel_no_primeiro_dia_de_menstruacao(web):
+    registar_dia(web, 0, emFaseMenstrual=True)
+    html = web.get("/ciclo").text
+    assert '<text class="numero" y="12">1</text>' in html
+    assert (1, "periodo") in elementos(html, "ponto")
+    assert "Próxima menstruação<br>28 de junho" in html
+    assert elementos(html, "arco fluxo") == {(1, "indefinido")}
+
+
+def test_anel_mapeia_fluxo_e_sintomas_por_dia(web):
+    for diasAtras, fluxo in ((5, "Ligeiro"), (4, "Severo"), (3, "Moderado"), (2, "Ausente")):
+        registar_dia(
+            web, diasAtras, emFaseMenstrual=True,
+            sintomas={"FLUXO": fluxo, "HUMOR": "Ligeiro" if diasAtras == 4 else "Ausente"},
+        )
+    registar_dia(web, 1, sintomas={"ENERGIA": "Moderado"})
+    html = web.get("/ciclo").text
+    assert '<text class="numero" y="12">6</text>' in html
+    assert elementos(html, "arco fluxo") == {
+        (1, "ligeiro"), (2, "severo"), (3, "moderado"), (4, "ausente"),
+    }
+    pontos = elementos(html, "ponto")
+    assert {p for p in pontos if p[1] == "periodo"} == {(d, "periodo") for d in range(1, 5)}
+    # "Ausente" não conta como sintoma
+    assert {p for p in pontos if p[1] == "sintomas"} == {(2, "sintomas"), (5, "sintomas")}
+
+
+def test_anel_so_mostra_o_ciclo_atual(web):
+    registar_dia(web, 28, emFaseMenstrual=True, sintomas={"FLUXO": "Severo"})
+    registar_dia(web, 0, emFaseMenstrual=True, sintomas={"FLUXO": "Ligeiro"})
+    assert elementos(web.get("/ciclo").text, "arco fluxo") == {(1, "ligeiro")}
+
+
+def test_anel_mostra_janela_fertil_estimada(web):
+    registar_dia(web, 13, emFaseMenstrual=True)
+    html = web.get("/ciclo").text
+    assert '<text class="numero" y="12">14</text>' in html
+    assert 'class="arco fertil"' in html
+    assert "Janela fértil estimada de 27 de maio a 2 de junho" in html
+
+
+def test_anel_com_menstruacao_atrasada_ou_muito_antiga(web):
+    registar_dia(web, 99, emFaseMenstrual=True)
+    html = web.get("/ciclo").text
+    assert "Menstruação prevista para<br>" in html
+    assert '<text class="numero" y="12">100</text>' in html
+    assert max(d for d, _ in elementos(html, "ponto")) == 45
 
 
 # --- CU02: registo ---

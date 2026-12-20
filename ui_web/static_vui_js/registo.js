@@ -67,7 +67,7 @@ function desenharSintomas(lista) {
         opcao.name = codigo;
         opcao.value = valor;
         opcao.checked = intensidades.get(codigo) === valor;
-        opcao.addEventListener("change", () => responder(codigo, valor));
+        opcao.addEventListener("change", () => responderPorToque(grupo, codigo, valor));
         rotulo.append(opcao, valor);
         escala.append(rotulo);
       }
@@ -80,6 +80,14 @@ function desenharSintomas(lista) {
 function responder(codigo, valor) {
   intensidades.set(codigo, valor);
   alterado = true;
+}
+
+function responderPorToque(grupo, codigo, valor) {
+  grupo.classList.remove("por-voz");
+  responder(codigo, valor);
+  // A escuta continua no próximo sintoma por responder.
+  if (guiado) guiarPorVoz();
+  else atualizarBotoesVoz();
 }
 
 function preencher(dados) {
@@ -117,6 +125,7 @@ $("data").addEventListener("change", () => {
     preencher(await abrir(nova));
     $("resultado").hidden = true;
     mostrarEstado($("estado"), "");
+    guiarPorVoz();
   }).catch((erro) => {
     $("data").value = dataAtual;
     falhou(erro);
@@ -124,16 +133,21 @@ $("data").addEventListener("change", () => {
 });
 
 $("fase").addEventListener("change", () => {
+  const retomarEscuta = guiado;
   cancelarDialogo();
   alterado = true;
   const fase = $("fase").checked;
   emFila(() =>
     comSessao(() =>
-      // sem sintomas: os da fase anterior não se aplicam à nova
+      // sem sintomas: fluxo e cólicas não se aplicam fora do período
       cliente.enviarPedidoHTTP("/api/registo/rascunho", { ...lerFormulario(), emFaseMenstrual: fase, sintomas: {} }),
     ),
   )
-    .then((dados) => desenharSintomas(dados.sintomas))
+    .then((dados) => {
+      desenharSintomas(dados.sintomas);
+      if (retomarEscuta) guiarPorVoz();
+      else atualizarBotoesVoz();
+    })
     .catch((erro) => {
       $("fase").checked = !fase;
       falhou(erro);
@@ -153,6 +167,9 @@ formulario.addEventListener("submit", (evento) => {
     mostrarResultado(resultado);
     mostrarEstado($("estado"), "Registo guardado.");
     preencher(await abrir(dataAtual)); // permite continuar a editar
+    mostrarEstado($("estado-voz"), "");
+    atualizarBotoesVoz();
+    $("resultado").scrollIntoView();
   })
     .catch(falhou)
     .finally(() => ($("botao-guardar").disabled = false));
@@ -211,46 +228,56 @@ function interpretarIntensidade(texto) {
   return encontradas.length === 1 ? encontradas[0] : null; // ambíguo: repetir
 }
 
-let dialogo = 0;
-function cancelarDialogo() {
-  dialogo += 1;
-  cliente.interromperVoz();
+const MS_VALOR_VISIVEL = 800; // mostra a opção reconhecida antes de avançar
+
+let dialogo = 0; // muda a cada interrupção, para o diálogo anterior saber que parou
+let emDialogo = false;
+let guiado = false; // diálogo em curso sobre os sintomas (e não o ditado de notas)
+let microfoneFalhou = false;
+
+const porResponder = () => sintomas.filter(({ codigo }) => !intensidades.has(codigo));
+
+// Com a voz desligada, o ecrã é só tátil.
+function atualizarBotoesVoz() {
+  const disponivel = cliente.vozAtiva && cliente.suportaSTT && !microfoneFalhou && !emDialogo;
+  $("botao-ditar").hidden = !disponivel;
+  $("botao-guiado").hidden = !disponivel || porResponder().length === 0;
 }
 
-function desativarMicrofone(mensagem) {
-  $("botao-guiado").disabled = $("botao-ditar").disabled = true;
-  mostrarEstado($("estado-voz"), mensagem);
+function cancelarDialogo() {
+  dialogo += 1;
+  emDialogo = guiado = false;
+  cliente.interromperVoz();
+  document.querySelector(".sintoma.atual")?.classList.remove("atual");
+  mostrarEstado($("estado-voz"), "");
+  atualizarBotoesVoz();
 }
 
 // Executa um diálogo; devolve o controlo ao toque se o microfone falhar.
-async function dialogar(conduzir) {
-  if (!cliente.vozAtiva) {
-    mostrarEstado($("estado-voz"), "A voz está silenciada. Ative-a no botão do topo da página.");
-    return;
-  }
+async function dialogar(conduzir, sobreSintomas = false) {
   cancelarDialogo();
   const este = dialogo;
-  const geracao = cliente.geracao;
-  const ativo = () => este === dialogo && geracao === cliente.geracao;
+  const ativo = () => este === dialogo;
+  emDialogo = true;
+  guiado = sobreSintomas;
+  atualizarBotoesVoz();
+  let mensagem;
   try {
-    await conduzir(ativo);
+    mensagem = await conduzir(ativo);
   } catch (erro) {
-    if (geracao === cliente.geracao && erro.definitivo) {
-      desativarMicrofone(
-        "Não foi possível usar o microfone. Continue por toque ou teclado: as respostas já dadas mantêm-se.",
-      );
-    } else if (ativo()) {
-      mostrarEstado($("estado-voz"), "Não percebi. Tente de novo ou responda por toque.");
-    }
+    microfoneFalhou ||= ativo() && Boolean(erro.definitivo);
+    mensagem = erro.definitivo
+      ? "Não foi possível usar o microfone. Continue por toque ou teclado: as respostas já dadas mantêm-se."
+      : "Não percebi. Tente de novo ou responda por toque.";
   }
-  if (geracao !== cliente.geracao) {
-    mostrarEstado($("estado-voz"), "Voz silenciada. As respostas já dadas mantêm-se.");
-  }
+  if (!ativo()) return;
+  cancelarDialogo();
+  mostrarEstado($("estado-voz"), mensagem ?? "");
 }
 
 async function ouvirIntensidade(pergunta, ativo) {
   for (let tentativa = 0; tentativa < 2 && ativo(); tentativa += 1) {
-    mostrarEstado($("estado-voz"), pergunta);
+    mostrarEstado($("estado-voz"), tentativa ? `Não percebi. ${pergunta}` : pergunta);
     await cliente.sintetizarPerguntaTTS(pergunta);
     if (!ativo()) return null;
     try {
@@ -263,52 +290,69 @@ async function ouvirIntensidade(pergunta, ativo) {
   return null;
 }
 
-$("botao-guiado").addEventListener("click", () =>
+// Percorre os sintomas ainda sem resposta, um a um.
+function guiarPorVoz() {
+  if (!cliente.vozAtiva) return;
+  if (!cliente.suportaSTT) {
+    mostrarEstado($("estado-voz"), "Este navegador não reconhece voz. Responda por toque ou teclado.");
+    return;
+  }
+  if (microfoneFalhou || porResponder().length === 0) {
+    cancelarDialogo();
+    return;
+  }
   dialogar(async (ativo) => {
-    let porResponder = 0;
-    for (const { codigo, designacao } of [...sintomas]) {
+    for (const { codigo, designacao } of porResponder()) {
       const grupo = document.querySelector(`[data-codigo="${CSS.escape(codigo)}"]`);
       grupo.classList.add("atual");
-      let valor;
-      try {
-        valor = await ouvirIntensidade(`${designacao}: ausente, ligeiro, moderado ou severo?`, ativo);
-      } finally {
-        grupo.classList.remove("atual");
-      }
-      if (!ativo()) return;
+      grupo.scrollIntoView({ block: "center", behavior: "smooth" });
+      const valor = await ouvirIntensidade(
+        `${designacao}: ausente, ligeiro, moderado ou severo?`,
+        ativo,
+      );
+      if (!ativo()) return null;
       if (valor) {
         grupo.querySelector(`[value="${valor}"]`).checked = true;
+        grupo.classList.add("por-voz");
         responder(codigo, valor);
-      } else {
-        porResponder += 1;
+        await new Promise((resolver) => setTimeout(resolver, MS_VALOR_VISIVEL));
+        if (!ativo()) return null;
       }
+      grupo.classList.remove("atual");
     }
-    mostrarEstado(
-      $("estado-voz"),
-      porResponder
-        ? "Nem todas as respostas foram percebidas. Complete por toque e guarde."
-        : "Respostas registadas. Reveja e guarde.",
-    );
-  }),
-);
+    return porResponder().length
+      ? "Nem todas as respostas foram percebidas. Complete por toque e escolha Registar."
+      : "Respostas prontas. Reveja e escolha Registar.";
+  }, true);
+}
+
+$("botao-guiado").addEventListener("click", guiarPorVoz);
 
 $("botao-ditar").addEventListener("click", () =>
   dialogar(async (ativo) => {
-    mostrarEstado($("estado-voz"), "");
-    mostrarEstado($("estado"), "A ouvir a sua nota…");
-    try {
-      const texto = await cliente.capturarRespostaSTT();
-      if (!ativo()) return;
-      $("notas").value = [$("notas").value.trim(), texto].filter(Boolean).join(" ");
-      alterado = true;
-    } finally {
-      mostrarEstado($("estado"), "");
-    }
+    mostrarEstado($("estado-voz"), "A ouvir a sua nota…");
+    const texto = await cliente.capturarRespostaSTT();
+    if (!ativo()) return;
+    $("notas").value = [$("notas").value.trim(), texto].filter(Boolean).join(" ");
+    alterado = true;
   }),
 );
 
-if (!cliente.suportaSTT) {
-  desativarMicrofone("Este navegador não reconhece voz. Responda por toque ou teclado.");
+document.addEventListener("voz-alterada", () => {
+  cancelarDialogo();
+  if (cliente.vozAtiva) {
+    microfoneFalhou = false; // a permissão pode ter sido dada entretanto
+    if (sessaoAberta) guiarPorVoz();
+  } else {
+    mostrarEstado($("estado-voz"), "Voz silenciada. As respostas já dadas mantêm-se.");
+  }
+});
+
+// Quem começa a escrever não deve ser interrompido pelas perguntas.
+for (const id of ["notas", "medicacao"]) {
+  $(id).addEventListener("focus", () => {
+    if (guiado) cancelarDialogo();
+  });
 }
 
 // --- Especialistas: a região só é pedida aqui, após alerta ou pedido (R10) ---
@@ -370,4 +414,7 @@ $("botao-revogar").addEventListener("click", async () => {
   }
 });
 
-emFila(async () => preencher(await abrir(dataAtual))).catch(falhou);
+emFila(async () => {
+  preencher(await abrir(dataAtual));
+  guiarPorVoz();
+}).catch(falhou);
