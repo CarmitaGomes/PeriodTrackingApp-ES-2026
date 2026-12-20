@@ -1,6 +1,6 @@
 // Registo diário: formulário tátil, diálogo por voz e pausa.
 
-import { cliente, mostrarEstado } from "./comum.js";
+import { CHAVE_ALERTA_FECHADO, cliente, mostrarEstado } from "./comum.js";
 import { ESCALA, interpretarAcaoFinal, interpretarIntensidade } from "./interpretar_registo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -183,6 +183,8 @@ function mostrarResultado({ alerta, previsao }) {
   $("resultado").hidden = false;
   $("alerta").hidden = !alerta;
   $("alerta").querySelector(".texto").textContent = alerta ? alerta.motivo : "";
+  // Um novo registo que dispare a triagem volta a mostrar o alerta no ciclo.
+  if (alerta) sessionStorage.removeItem(CHAVE_ALERTA_FECHADO);
   $("previsao").textContent = previsao.proximaMenstruacao
     ? `Próxima menstruação estimada: ${formatarData(previsao.proximaMenstruacao)}. ` +
       `Janela fértil: ${formatarData(previsao.inicioJanelaFertil)} a ${formatarData(previsao.fimJanelaFertil)}.`

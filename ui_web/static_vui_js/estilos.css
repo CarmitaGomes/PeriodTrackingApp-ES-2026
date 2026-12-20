@@ -242,6 +242,17 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   font-weight: 400;
   line-height: 1;
 }
+.reabrir-alerta {
+  width: auto;
+  min-height: 44px;
+  margin: 0 auto .5rem;
+  padding: 0 1rem;
+  border: 0;
+  background: none;
+  color: var(--castanho);
+  font-size: .9rem;
+  text-decoration: underline;
+}
 .botao.escuro { min-height: 2.75rem; margin-top: .75rem; border-color: var(--castanho); background: var(--castanho); }
 
 /* por baixo do topo fixo, para nunca tapar o botão de silenciar a voz */

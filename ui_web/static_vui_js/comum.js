@@ -4,6 +4,9 @@ import { ClienteBrowserHTML5 } from "./cliente_browser.js";
 
 export const cliente = new ClienteBrowserHTML5(document.body.dataset.vozAtiva === "true");
 
+// sessionStorage: motivo do alerta de triagem que foi fechado no ecrã do ciclo.
+export const CHAVE_ALERTA_FECHADO = "alerta-fechado";
+
 export function mostrarEstado(elemento, mensagem, erro = false) {
   elemento.textContent = mensagem;
   elemento.classList.toggle("erro", erro);

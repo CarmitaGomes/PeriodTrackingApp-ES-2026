@@ -135,6 +135,7 @@ def test_ficheiros_js_servidos_com_tipo_correto(web):
         "registo",
         "interpretar_registo",
         "calendario",
+        "ciclo",
         "lembretes",
         "recomendacao",
     ):
@@ -448,6 +449,19 @@ def test_banner_de_alerta_no_ciclo_mostra_o_motivo(web):
     assert 'class="banner sintomas' in html
     assert "Cólicas: intensidade severa no único dia de período registado." in html
     assert 'href="/recomendacao"' in html
+
+
+def test_alerta_no_ciclo_pode_ser_fechado_e_reaberto(web):
+    assert "ciclo.js" not in web.get("/ciclo").text
+    criarAlerta(web)
+    html = web.get("/ciclo").text
+    assert "ciclo.js" in html
+    assert 'aria-label="Fechar alerta"' in html
+    assert re.search(r'id="botao-reabrir-alerta"[^>]* hidden>', html)
+    # fechar é só visual: a recomendação médica continua acessível
+    assert web.get("/recomendacao").status_code == 200
+    # no resultado do registo, o alerta não se fecha
+    assert 'aria-label="Fechar alerta"' not in web.get("/registo").text
 
 
 # --- Lembretes ---

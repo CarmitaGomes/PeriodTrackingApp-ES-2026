@@ -13,6 +13,6 @@
     <p class="texto">{{ texto }}</p>
     {% if caller %}{{ caller() }}{% endif %}
   </div>
-  {% if fechavel %}<button type="button" class="fechar" aria-label="Fechar lembrete">×</button>{% endif %}
+  {% if fechavel %}<button type="button" class="fechar" aria-label="Fechar {{ 'alerta' if tipo == 'sintomas' else 'lembrete' }}">×</button>{% endif %}
 </section>
 {% endmacro %}

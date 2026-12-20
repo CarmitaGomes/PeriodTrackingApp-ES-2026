@@ -2,11 +2,18 @@
 {% from "_banner.html" import banner %}
 {% block titulo %}Ciclo{% endblock %}
 
+{% block scripts %}
+{% if alerta %}<script type="module" src="{{ url_for('static', filename='ciclo.js') }}"></script>{% endif %}
+{% endblock %}
+
 {% block avisos %}
 {% if alerta %}
-{% call banner('sintomas', 'Alerta sintomas:', alerta.motivo) %}
+<div id="alerta-ciclo">
+{% call banner('sintomas', 'Alerta sintomas:', alerta.motivo, fechavel=True) %}
 <a class="botao escuro" href="{{ url_for('paginaRecomendacao') }}">Recomendação médica</a>
 {% endcall %}
+</div>
+<button type="button" id="botao-reabrir-alerta" class="reabrir-alerta" hidden>Mostrar alerta de sintomas</button>
 {% elif avisarSemAlerta %}
 <p class="aviso" role="status">Não há alertas ativos neste momento. A recomendação médica fica disponível quando a triagem dos seus registos gera um alerta.</p>
 {% endif %}
